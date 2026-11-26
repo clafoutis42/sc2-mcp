@@ -11,6 +11,11 @@ const (
 	engagementMaxDistance float64 = 20  // map units from the cluster centroid
 	engagementMinValue    int     = 200 // minerals+gas lost, all players
 	nearBaseDistance      float64 = 25  // centroid to townhall
+
+	// Templar merging into an Archon die with no killer; the Archon
+	// appears (UnitInit) ~8.6s before. Match it within this window.
+	archonBefore Loop = 336 // 15s
+	archonAfter  Loop = 45  // 2s
 )
 
 // Loss is what one player lost in an engagement. Minerals/Gas/Supply are
@@ -44,7 +49,8 @@ type death struct {
 }
 
 // Engagements clusters the deaths of players' units (ignored units,
-// neutral units and buildings that died under construction excluded): a
+// neutral units, buildings that died under construction and templar that
+// merged into an Archon excluded): a
 // death joins the current cluster when it is within 10s of the cluster's
 // last death and within 20 map units of its centroid, otherwise it starts
 // a new cluster. Clusters with less than 200 minerals+gas lost are dropped.
@@ -88,6 +94,12 @@ func playerDeaths(r Replay, t *UnitTracker) []death {
 	for _, s := range t.All() {
 		states[s.Tag] = s
 	}
+	archons := map[int][]archonSlot{} // per player, Born-ordered
+	for _, s := range t.All() {
+		if s.Type == "Archon" {
+			archons[s.Player] = append(archons[s.Player], archonSlot{born: s.Born, left: 2})
+		}
+	}
 	var out []death
 	for _, e := range r.Events {
 		d, ok := e.(UnitDied)
@@ -105,10 +117,32 @@ func playerDeaths(r Replay, t *UnitTracker) []death {
 		if info.Category == CategoryIgnored || s.InProgress && isBuilding(info) {
 			continue
 		}
+		if d.KillerPlayer == 0 && (info.Name == "HighTemplar" || info.Name == "DarkTemplar") &&
+			mergedIntoArchon(archons[s.Player], d.Loop) {
+			continue
+		}
 		out = append(out, death{loop: d.Loop, x: d.X, y: d.Y, owner: s.Player, killer: d.KillerPlayer, name: info.Name, info: info})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].loop < out[j].loop })
 	return out
+}
+
+type archonSlot struct {
+	born Loop
+	left int // templar this Archon can still account for
+}
+
+// mergedIntoArchon consumes one templar slot of an Archon that appeared
+// within [l-archonBefore, l+archonAfter], reporting whether one was found.
+func mergedIntoArchon(slots []archonSlot, l Loop) bool {
+	for i := range slots {
+		a := &slots[i]
+		if a.left > 0 && a.born >= l-archonBefore && a.born <= l+archonAfter {
+			a.left--
+			return true
+		}
+	}
+	return false
 }
 
 func makeEngagement(r Replay, t *UnitTracker, ds []death) (Engagement, bool) {

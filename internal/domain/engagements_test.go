@@ -89,3 +89,45 @@ func TestEngagements_NilTrackerNoPanic(t *testing.T) {
 		t.Errorf("empty replay: %+v", got)
 	}
 }
+
+// Two High Templar merging into an Archon die with no killer: not a loss.
+func TestEngagements_ArchonMergeIsNotALoss(t *testing.T) {
+	ev := []Event{
+		UnitBorn{Loop: 0, Tag: 10, Type: "HighTemplar", Player: 1},
+		UnitBorn{Loop: 0, Tag: 11, Type: "HighTemplar", Player: 1},
+		UnitBorn{Loop: 0, Tag: 12, Type: "HighTemplar", Player: 1},
+		UnitBorn{Loop: 0, Tag: 13, Type: "HighTemplar", Player: 1},
+		UnitDied{Loop: secs(100), Tag: 10, X: 50, Y: 50},
+		UnitDied{Loop: secs(100), Tag: 11, X: 50, Y: 50},
+		UnitBorn{Loop: secs(100), Tag: 20, Type: "Archon", Player: 1, X: 50, Y: 50},
+		// Real replays: the Archon is UnitInit'd ~8.6s before the templar die.
+		UnitInit{Loop: secs(102) - 192, Tag: 21, Type: "Archon", Player: 1, X: 50, Y: 50},
+		UnitDied{Loop: secs(102), Tag: 12, X: 50, Y: 50},
+		UnitDied{Loop: secs(102), Tag: 13, X: 50, Y: 50},
+	}
+	sortEvents(ev)
+	r := Replay{Duration: secs(200), Events: ev, Players: []Player{{ID: 1, Race: RaceProtoss}, {ID: 2}}}
+	tr := NewUnitTracker(ev)
+	if got := Engagements(r, tr); len(got) != 0 {
+		t.Errorf("engagements = %+v, want none", got)
+	}
+	if got := ofKind(Signals(r, tr, 1, DefaultSignalConfig()), SignalUnitsLostWithoutTrade); len(got) != 0 {
+		t.Errorf("units_lost_without_trade = %+v, want none", got)
+	}
+}
+
+// A High Templar killed by the enemy is still a loss even if an Archon is
+// born nearby at the same time.
+func TestEngagements_KilledTemplarStillCounts(t *testing.T) {
+	ev := []Event{
+		UnitBorn{Loop: 0, Tag: 10, Type: "HighTemplar", Player: 1},
+		UnitBorn{Loop: 0, Tag: 11, Type: "HighTemplar", Player: 1},
+		UnitDied{Loop: secs(100), Tag: 10, KillerPlayer: 2, X: 50, Y: 50},
+		UnitDied{Loop: secs(101), Tag: 11, KillerPlayer: 2, X: 50, Y: 50},
+		UnitBorn{Loop: secs(100), Tag: 20, Type: "Archon", Player: 1, X: 50, Y: 50},
+	}
+	r := Replay{Duration: secs(200), Events: ev, Players: []Player{{ID: 1}, {ID: 2}}}
+	if got := Engagements(r, NewUnitTracker(ev)); len(got) != 1 {
+		t.Errorf("engagements = %+v, want 1", got)
+	}
+}
