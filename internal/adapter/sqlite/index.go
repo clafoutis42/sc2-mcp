@@ -115,8 +115,9 @@ func b2i(b bool) int {
 }
 
 // Upsert replaces the game (matched by id or by path) and all its derived
-// rows in one transaction. players.is_me is computed from the names last
-// given to RecomputeMine; games.is_mine is g.IsMine or any is_me player.
+// rows in one transaction. players.is_me is computed from the current
+// player names (set by RecomputeMine, persisted across Open) and
+// games.is_mine is always "any is_me player"; g.IsMine is ignored.
 func (x *Index) Upsert(ctx context.Context, g usecase.GameRecord, ms []domain.Milestone, snaps []domain.Snapshot, sigs []domain.Signal, eng []domain.Engagement) error {
 	x.mu.RLock()
 	mine := x.mine
@@ -133,7 +134,7 @@ func (x *Index) Upsert(ctx context.Context, g usecase.GameRecord, ms []domain.Mi
 	}
 
 	r := g.Replay
-	isMine := g.IsMine
+	isMine := false
 	isMe := make([]bool, len(r.Players))
 	for i, p := range r.Players {
 		isMe[i] = domain.MatchesAny(p.Name, mine)

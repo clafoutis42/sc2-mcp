@@ -387,6 +387,53 @@ func TestRecomputeMine(t *testing.T) {
 	}
 }
 
+func TestUpsert_IsMineAlwaysFromCurrentNames(t *testing.T) {
+	idx, path := open(t)
+	ctx := context.Background()
+	consistent := func(id string) (isMine, anyMe int) {
+		t.Helper()
+		db := rawDB(t, path)
+		if err := db.QueryRow(`SELECT g.is_mine, EXISTS (SELECT 1 FROM players p WHERE p.game_id = g.id AND p.is_me = 1)
+			FROM games g WHERE g.id = ?`, id).Scan(&isMine, &anyMe); err != nil {
+			t.Fatal(err)
+		}
+		if isMine != anyMe {
+			t.Fatalf("%s: is_mine %d but any is_me %d", id, isMine, anyMe)
+		}
+		return
+	}
+	// No names configured yet: a caller-claimed IsMine is not trusted.
+	g := game("early", time.Now(), "Serral", domain.RaceZerg, "ClapYouToss", domain.RaceProtoss)
+	g.IsMine = true
+	if err := idx.Upsert(ctx, g, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := consistent("early"); m != 0 {
+		t.Fatalf("early: is_mine %d before names are set", m)
+	}
+	if gs, _, err := idx.Find(ctx, usecase.GameFilter{IsMine: boolp(true)}); err != nil || len(gs) != 0 {
+		t.Fatalf("Find mine before names: %d games (%v)", len(gs), err)
+	}
+	// After setting names, new upserts compute is_me (and is_mine) from them.
+	if err := idx.RecomputeMine(ctx, []string{"clapyoutoss"}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := consistent("early"); m != 1 {
+		t.Fatal("early: not mine after RecomputeMine")
+	}
+	late := game("late", time.Now(), "Serral", domain.RaceZerg, "<DeVoid>ClapYouToss", domain.RaceProtoss)
+	if err := idx.Upsert(ctx, late, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := consistent("late"); m != 1 {
+		t.Fatal("late: not mine with names set")
+	}
+	gs, _, err := idx.Find(ctx, usecase.GameFilter{IsMine: boolp(true), Matchup: "PvZ"})
+	if err != nil || len(gs) != 2 {
+		t.Fatalf("PvZ mine: %d games (%v), want 2", len(gs), err)
+	}
+}
+
 func TestRemove(t *testing.T) {
 	idx, path := open(t)
 	ctx := context.Background()

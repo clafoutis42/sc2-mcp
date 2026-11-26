@@ -37,7 +37,8 @@ type ReplaySource interface {
 	Hash(path string) (string, error)
 }
 
-// GameRecord is an indexed game. Replay is stored without events.
+// GameRecord is an indexed game. Replay is stored without events. IsMine is
+// output only (computed by the index from its player names).
 type GameRecord struct {
 	ID, Path            string
 	Size                int64
@@ -119,10 +120,16 @@ type ColumnDoc struct {
 
 // GameIndex is the persistent game index.
 type GameIndex interface {
+	// Upsert replaces the game and its derived rows. Player is_me flags and
+	// the game's IsMine are computed from the index's current player names
+	// (the last RecomputeMine call); g.IsMine is ignored.
 	Upsert(ctx context.Context, g GameRecord, ms []domain.Milestone, snaps []domain.Snapshot, sigs []domain.Signal, eng []domain.Engagement) error
 	Get(ctx context.Context, id string) (GameRecord, error)  // ErrNotFound
 	Known(ctx context.Context) (map[string]FileState, error) // path → state
 	Remove(ctx context.Context, paths []string) error
+	// RecomputeMine makes mine the index's current player names (persisted)
+	// and recomputes is_me/IsMine of every stored game. Call it with the
+	// configured names at the start of each index run, before any Upsert.
 	RecomputeMine(ctx context.Context, mine []string) error
 	Find(ctx context.Context, f GameFilter) ([]GameRecord, int, error)
 	MetricValues(ctx context.Context, m MetricQuery) ([]MetricValue, error)
