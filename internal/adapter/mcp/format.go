@@ -219,6 +219,7 @@ type historyStatsOut struct {
 	Groups    map[string]Summary `json:"groups,omitempty" jsonschema:"summary per group_by value"`
 	Missing   int                `json:"missing" jsonschema:"selected player-games without a value (excluded from every summary)"`
 	Values    []MetricValueOut   `json:"values" jsonschema:"one page of the non-missing values"`
+	Total     int                `json:"total" jsonschema:"non-missing values across all pages"`
 	Offset    int                `json:"offset"`
 	Truncated bool               `json:"truncated" jsonschema:"more values after this page; raise offset"`
 }
@@ -234,7 +235,7 @@ var metricUnits = map[string]string{
 func statsOut(st usecase.HistoryStats) historyStatsOut {
 	out := historyStatsOut{
 		Metric: st.Metric, Param: st.Param, Unit: metricUnits[st.Metric],
-		Overall: summaryOf(st.Overall), Truncated: st.Truncated, Values: []MetricValueOut{},
+		Overall: summaryOf(st.Overall), Total: st.Overall.Count, Truncated: st.Truncated, Values: []MetricValueOut{},
 	}
 	for k, g := range st.Groups {
 		if k == usecase.MissingGroup {
@@ -257,4 +258,36 @@ func statsOut(st usecase.HistoryStats) historyStatsOut {
 		out.Values = append(out.Values, mv)
 	}
 	return out
+}
+
+// pageArgs is the paging input of every list-returning tool.
+type pageArgs struct {
+	Limit  int `json:"limit,omitempty" jsonschema:"page size; default 50, max 500"`
+	Offset int `json:"offset,omitempty" jsonschema:"number of results to skip"`
+}
+
+func (p pageArgs) check() error {
+	if p.Limit < 0 || p.Offset < 0 {
+		return fmt.Errorf("limit and offset must not be negative")
+	}
+	return nil
+}
+
+// page is the paging output of every list-returning tool.
+type page struct {
+	Total     int  `json:"total" jsonschema:"matching results across all pages"`
+	Offset    int  `json:"offset"`
+	Truncated bool `json:"truncated" jsonschema:"more results after this page; raise offset"`
+}
+
+// paginate returns one page of items (limit default 50, max 500).
+func paginate[T any](items []T, p pageArgs) ([]T, page) {
+	limit := p.Limit
+	if limit == 0 {
+		limit = usecase.DefaultLimit
+	}
+	limit = min(limit, usecase.MaxLimit)
+	start := min(p.Offset, len(items))
+	end := min(start+limit, len(items))
+	return orEmpty(items[start:end]), page{Total: len(items), Offset: p.Offset, Truncated: end < len(items)}
 }

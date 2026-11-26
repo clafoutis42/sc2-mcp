@@ -25,8 +25,6 @@ const (
 	defaultEvery    = 30 // seconds
 	minEvery        = 5
 	defaultWindow   = 60
-	defaultEvents   = 50
-	maxEvents       = 500
 	signalsDocShort = "Facts with times and magnitudes, never advice."
 )
 
@@ -65,7 +63,8 @@ func (t *tools) addGameTools(s *sdk.Server) {
 		`times the worker count reached 22/44/66). Times flagged approx:true are approximate: units are shown at their `+
 		`queue time = birth time minus build time (warp-ins, chrono boost and queues make this inexact) and upgrades at `+
 		`research start = completion minus research time; upgrades still researching at the end are not listed. `+
-		`Structures are at placement time (exact).`, t.buildOrder)
+		`Structures are at placement time (exact). Steps are paged (limit default 50, max 500, offset; total/truncated), `+
+		`player by player; pass player to get one player's build.`, t.buildOrder)
 	addTool(s, "get_economy_timeline", `Economy per player sampled every "every" seconds (default 30): workers, supply used/cap, `+
 		`unspent minerals/gas, collection rates (per minute) and completed town halls. Values come from the replay's `+
 		`player-stats snapshots (about every 7 in-game seconds), so each sample is the latest snapshot at or before its time.`, t.economy)
@@ -78,7 +77,7 @@ func (t *tools) addGameTools(s *sdk.Server) {
 		`(only completions are). A time past the game end is clamped to the end and reported with clamped:true.`, t.stateAt)
 	addTool(s, "get_engagements", `Detected fights: start/end, map position (x,y map units) and the player whose base `+
 		`was nearest (within 25 units) if any, participants, and per player the units lost (by type), minerals/gas and `+
-		`supply lost. Detection is a heuristic: unit deaths clustered in time (gaps under 10s) and space, total loss at least 200 resources.`, t.engagements)
+		`supply lost. Detection is a heuristic: unit deaths clustered in time (gaps under 10s) and space, total loss at least 200 resources. Paged: limit default 50, max 500, offset; total/truncated.`, t.engagements)
 	addTool(s, "get_signals", signalsDocShort+` Factual mistake signals per player: supply_blocked (magnitude = seconds; `+
 		`from player-stats snapshots, so ±7s), bank_high (unspent minerals+gas above 800 for 20s+; magnitude = peak bank), `+
 		`worker_gap (time with no worker in production at all, 12s+ not supply blocked, under 70 workers; magnitude = seconds; `+
@@ -86,7 +85,8 @@ func (t *tools) addGameTools(s *sdk.Server) {
 		`production_idle (approximation: per minute and production structure type, idle structure-seconds of 30+ `+
 		`inferred from unit build times; add-ons, queues and chrono are not modeled; WarpGate and all Zerg are skipped), `+
 		`units_lost_without_trade (a fight where own losses are at least 2.5x the opponents' and 300+; magnitude = own loss), `+
-		`mules (one per MULE). Chrono boost and larva injects are NOT available in replays' tracker data.`, t.signals)
+		`mules (one per MULE). Chrono boost and larva injects are NOT available in replays' tracker data. `+
+		`Paged: limit default 50, max 500, offset; total/truncated; kinds and player narrow the list.`, t.signals)
 	addTool(s, "get_events", `Raw-ish events in a time window, in time order: unit_init (structure placed), unit_born, `+
 		`unit_died, upgrade (completed; cosmetic sprays/reward dances dropped), chat. Larva and minimap beacons are dropped `+
 		`(a larva "dies" when it morphs). Filter by kinds, player and unit_types (unit type names as they appear in `+
@@ -155,35 +155,37 @@ type buildOrderIn struct {
 	Player       string  `json:"player,omitempty" jsonschema:"whose build order: \"me\" (the configured player), a player id (the 1-based id shown in outputs, not the lobby slot) or a player name (clan tag and case ignored); omit for all players"`
 	Until        TimeArg `json:"until,omitempty" jsonschema:"only steps up to this time; m:ss or seconds; default the whole game"`
 	IncludeUnits bool    `json:"include_units,omitempty" jsonschema:"also list army units and supply units (overlords); default false"`
+	pageArgs
 }
 
 type buildStep struct {
-	Time   Time   `json:"time"`
-	Supply int    `json:"supply" jsonschema:"supply used at that time"`
-	Kind   string `json:"kind" jsonschema:"structure, morph, upgrade or unit"`
-	Name   string `json:"name"`
-	Approx bool   `json:"approx,omitempty" jsonschema:"time is approximate (queue time of units, research start of upgrades)"`
+	Player PlayerRef `json:"player"`
+	Time   Time      `json:"time"`
+	Supply int       `json:"supply" jsonschema:"supply used at that time"`
+	Kind   string    `json:"kind" jsonschema:"structure, morph, upgrade or unit"`
+	Name   string    `json:"name"`
+	Approx bool      `json:"approx,omitempty" jsonschema:"time is approximate (queue time of units, research start of upgrades)"`
 }
 
 type workerSummary struct {
-	Built     int   `json:"built" jsonschema:"workers produced after the game start (the starting workers excluded)"`
-	Reached22 *Time `json:"reached_22,omitempty" jsonschema:"first player-stats snapshot with at least 22 workers (snapshots are about 7s apart); omitted if never reached"`
-	Reached44 *Time `json:"reached_44,omitempty"`
-	Reached66 *Time `json:"reached_66,omitempty"`
-}
-
-type playerBuild struct {
-	Player  PlayerRef     `json:"player"`
-	Steps   []buildStep   `json:"steps"`
-	Workers workerSummary `json:"workers"`
+	Player    PlayerRef `json:"player"`
+	Built     int       `json:"built" jsonschema:"workers produced after the game start (the starting workers excluded)"`
+	Reached22 *Time     `json:"reached_22,omitempty" jsonschema:"first player-stats snapshot with at least 22 workers (snapshots are about 7s apart); omitted if never reached"`
+	Reached44 *Time     `json:"reached_44,omitempty"`
+	Reached66 *Time     `json:"reached_66,omitempty"`
 }
 
 type buildOrderOut struct {
 	header
-	Players []playerBuild `json:"players"`
+	Steps   []buildStep     `json:"steps" jsonschema:"one page of the steps, player by player, each in time order"`
+	Workers []workerSummary `json:"workers" jsonschema:"per selected player, never paged"`
+	page
 }
 
 func (t *tools) buildOrder(ctx context.Context, in buildOrderIn) (buildOrderOut, error) {
+	if err := in.check(); err != nil {
+		return buildOrderOut{}, err
+	}
 	ov, r, h, err := t.game(ctx, in.GameArgs)
 	if err != nil {
 		return buildOrderOut{}, err
@@ -210,20 +212,22 @@ func (t *tools) buildOrder(ctx context.Context, in buildOrderIn) (buildOrderOut,
 			reached[m.Player][m.Key] = m.Loop
 		}
 	}
-	out := buildOrderOut{header: h, Players: []playerBuild{}}
+	out := buildOrderOut{header: h, Workers: []workerSummary{}}
+	var steps []buildStep
 	for _, id := range inOrder(ov, bo) {
-		pb := playerBuild{Player: r.of(id), Steps: []buildStep{}}
+		ws := workerSummary{Player: r.of(id)}
 		for _, st := range bo[id] {
 			if info, ok := domain.LookupUnit(st.Name); ok && st.Kind == "unit" && info.Category == domain.CategoryWorker {
-				pb.Workers.Built++
+				ws.Built++
 				continue
 			}
-			pb.Steps = append(pb.Steps, buildStep{Time: timeOf(st.Loop), Supply: st.Supply, Kind: st.Kind, Name: st.Name, Approx: st.Approximate})
+			steps = append(steps, buildStep{Player: ws.Player, Time: timeOf(st.Loop), Supply: st.Supply, Kind: st.Kind, Name: st.Name, Approx: st.Approximate})
 		}
 		get := func(k string) *Time { l, ok := reached[id][k]; return timePtr(l, ok) }
-		pb.Workers.Reached22, pb.Workers.Reached44, pb.Workers.Reached66 = get("workers_22"), get("workers_44"), get("workers_66")
-		out.Players = append(out.Players, pb)
+		ws.Reached22, ws.Reached44, ws.Reached66 = get("workers_22"), get("workers_44"), get("workers_66")
+		out.Workers = append(out.Workers, ws)
 	}
+	out.Steps, out.page = paginate(steps, in.pageArgs)
 	return out, nil
 }
 
@@ -311,6 +315,7 @@ func orEmpty[T any](s []T) []T {
 
 type engagementsIn struct {
 	GameArgs
+	pageArgs
 }
 
 type lossOut struct {
@@ -333,10 +338,14 @@ type engagementOut struct {
 
 type engagementsOut struct {
 	header
-	Engagements []engagementOut `json:"engagements"`
+	Engagements []engagementOut `json:"engagements" jsonschema:"one page of the fights, in time order"`
+	page
 }
 
 func (t *tools) engagements(ctx context.Context, in engagementsIn) (engagementsOut, error) {
+	if err := in.check(); err != nil {
+		return engagementsOut{}, err
+	}
 	_, r, h, err := t.game(ctx, in.GameArgs)
 	if err != nil {
 		return engagementsOut{}, err
@@ -345,15 +354,17 @@ func (t *tools) engagements(ctx context.Context, in engagementsIn) (engagementsO
 	if err != nil {
 		return engagementsOut{}, err
 	}
-	out := engagementsOut{header: h, Engagements: []engagementOut{}}
+	out := engagementsOut{header: h}
+	var all []engagementOut
 	for _, e := range eng {
 		eo := engagementOut{Start: timeOf(e.Start), End: timeOf(e.End), X: e.X, Y: e.Y, NearBaseOf: r.ptr(e.NearBaseOf),
 			Participants: r.list(e.Players), Losses: []lossOut{}}
 		for _, l := range e.Losses {
 			eo.Losses = append(eo.Losses, lossOut{Player: r.of(l.Player), Units: l.Units, Minerals: l.Minerals, Gas: l.Gas, Supply: round(l.Supply, 1)})
 		}
-		out.Engagements = append(out.Engagements, eo)
+		all = append(all, eo)
 	}
+	out.Engagements, out.page = paginate(all, in.pageArgs)
 	return out, nil
 }
 
@@ -363,65 +374,54 @@ type signalsIn struct {
 	GameArgs
 	Player string   `json:"player,omitempty" jsonschema:"\"me\" (the configured player), a player id (the 1-based id shown in outputs, not the lobby slot) or a player name (clan tag and case ignored); omit for all players"`
 	Kinds  []string `json:"kinds,omitempty" jsonschema:"only these kinds: supply_blocked, bank_high, worker_gap, production_idle, units_lost_without_trade, mules; default all"`
+	pageArgs
 }
 
 var signalKinds = []string{"supply_blocked", "bank_high", "worker_gap", "production_idle", "units_lost_without_trade", "mules"}
 
 type signalOut struct {
-	Kind      string  `json:"kind"`
-	Start     Time    `json:"start"`
-	End       Time    `json:"end"`
-	Magnitude float64 `json:"magnitude" jsonschema:"seconds (supply_blocked, worker_gap, production_idle), peak bank (bank_high), own minerals+gas lost (units_lost_without_trade), 1 (mules)"`
-	Detail    string  `json:"detail"`
-}
-
-type playerSignals struct {
-	Player  PlayerRef   `json:"player"`
-	Signals []signalOut `json:"signals"`
+	Player    PlayerRef `json:"player"`
+	Kind      string    `json:"kind"`
+	Start     Time      `json:"start"`
+	End       Time      `json:"end"`
+	Magnitude float64   `json:"magnitude" jsonschema:"seconds (supply_blocked, worker_gap, production_idle), peak bank (bank_high), own minerals+gas lost (units_lost_without_trade), 1 (mules)"`
+	Detail    string    `json:"detail"`
 }
 
 type signalsOut struct {
 	header
-	Players []playerSignals `json:"players"`
+	Signals []signalOut `json:"signals" jsonschema:"one page of the signals, player by player, each by start time"`
+	page
 }
 
 func (t *tools) signals(ctx context.Context, in signalsIn) (signalsOut, error) {
+	if err := in.check(); err != nil {
+		return signalsOut{}, err
+	}
 	for _, k := range in.Kinds {
 		if !slices.Contains(signalKinds, k) {
 			return signalsOut{}, fmt.Errorf("unknown signal kind %q (want %s)", k, strings.Join(signalKinds, ", "))
 		}
 	}
-	ov, r, h, err := t.game(ctx, in.GameArgs)
+	_, r, h, err := t.game(ctx, in.GameArgs)
 	if err != nil {
 		return signalsOut{}, err
 	}
+	// The service returns the signals player by player, each by start time.
 	sigs, err := t.g.Signals(ctx, in.ref(), usecase.PlayerRef(in.Player), domain.DefaultSignalConfig())
 	if err != nil {
 		return signalsOut{}, err
 	}
-	by := map[int][]signalOut{}
-	if in.Player != "" { // keep the selected player even without signals
-		p, err := usecase.ResolvePlayer(replayOf(ov), usecase.PlayerRef(in.Player), t.g.Mine())
-		if err != nil {
-			return signalsOut{}, err
-		}
-		by[p.ID] = []signalOut{}
-	} else {
-		for _, p := range ov.Players {
-			by[p.ID] = []signalOut{}
-		}
-	}
+	var all []signalOut
 	for _, sg := range sigs {
 		if len(in.Kinds) > 0 && !slices.Contains(in.Kinds, string(sg.Kind)) {
 			continue
 		}
-		by[sg.Player] = append(by[sg.Player], signalOut{Kind: string(sg.Kind), Start: timeOf(sg.Start), End: timeOf(sg.End),
+		all = append(all, signalOut{Player: r.of(sg.Player), Kind: string(sg.Kind), Start: timeOf(sg.Start), End: timeOf(sg.End),
 			Magnitude: round(sg.Magnitude, 1), Detail: sg.Detail})
 	}
-	out := signalsOut{header: h, Players: []playerSignals{}}
-	for _, id := range inOrder(ov, by) {
-		out.Players = append(out.Players, playerSignals{Player: r.of(id), Signals: by[id]})
-	}
+	out := signalsOut{header: h}
+	out.Signals, out.page = paginate(all, in.pageArgs)
 	return out, nil
 }
 
@@ -443,8 +443,7 @@ type eventsIn struct {
 	Kinds     []string `json:"kinds,omitempty" jsonschema:"only these kinds: unit_init, unit_born, unit_died, upgrade, chat; default all"`
 	Player    string   `json:"player,omitempty" jsonschema:"\"me\" (the configured player), a player id (the 1-based id shown in outputs, not the lobby slot) or a player name (clan tag and case ignored); omit for all players"`
 	UnitTypes []string `json:"unit_types,omitempty" jsonschema:"only events of these unit types (e.g. [\"Stalker\"]); drops upgrades and chat"`
-	Limit     int      `json:"limit,omitempty" jsonschema:"page size; default 50, max 500"`
-	Offset    int      `json:"offset,omitempty" jsonschema:"number of matching events to skip"`
+	pageArgs
 }
 
 var eventKinds = []string{"unit_init", "unit_born", "unit_died", "upgrade", "chat"}
@@ -459,11 +458,9 @@ type eventOut struct {
 
 type eventsOut struct {
 	header
-	Events    []eventOut `json:"events"`
-	Total     int        `json:"total" jsonschema:"matching events across all pages"`
-	Offset    int        `json:"offset"`
-	Truncated bool       `json:"truncated" jsonschema:"more events after this page; raise offset"`
-	Clamped   bool       `json:"clamped" jsonschema:"from or to lay outside the game and were clamped"`
+	Events []eventOut `json:"events"`
+	page
+	Clamped bool `json:"clamped" jsonschema:"from or to lay outside the game and were clamped"`
 }
 
 func (t *tools) events(ctx context.Context, in eventsIn) (eventsOut, error) {
@@ -472,8 +469,8 @@ func (t *tools) events(ctx context.Context, in eventsIn) (eventsOut, error) {
 			return eventsOut{}, fmt.Errorf("unknown event kind %q (want %s)", k, strings.Join(eventKinds, ", "))
 		}
 	}
-	if in.Limit < 0 || in.Offset < 0 {
-		return eventsOut{}, fmt.Errorf("limit and offset must not be negative")
+	if err := in.check(); err != nil {
+		return eventsOut{}, err
 	}
 	ov, r, h, err := t.game(ctx, in.GameArgs)
 	if err != nil {
@@ -494,23 +491,18 @@ func (t *tools) events(ctx context.Context, in eventsIn) (eventsOut, error) {
 			f.Players = append(f.Players, p.ID) // excludes neutral (player 0)
 		}
 	}
-	all, clamped, err := t.g.Events(ctx, in.ref(), f)
+	evs, clamped, err := t.g.Events(ctx, in.ref(), f)
 	if err != nil {
 		return eventsOut{}, err
 	}
-	rows := slices.DeleteFunc(all, func(e domain.EventRow) bool {
+	rows := slices.DeleteFunc(evs, func(e domain.EventRow) bool {
 		return noiseUnit(e.Unit) || e.Kind == "upgrade" && cosmeticUpgrade(e.Detail)
 	})
-	limit := in.Limit
-	if limit == 0 {
-		limit = defaultEvents
+	var all []eventOut
+	for _, e := range rows {
+		all = append(all, eventOut{Time: timeOf(e.Loop), Kind: e.Kind, Player: r.of(e.Player), Unit: e.Unit, Detail: e.Detail})
 	}
-	limit = min(limit, maxEvents)
-	start := min(in.Offset, len(rows))
-	end := min(start+limit, len(rows))
-	out := eventsOut{header: h, Events: []eventOut{}, Total: len(rows), Offset: in.Offset, Truncated: end < len(rows), Clamped: clamped}
-	for _, e := range rows[start:end] {
-		out.Events = append(out.Events, eventOut{Time: timeOf(e.Loop), Kind: e.Kind, Player: r.of(e.Player), Unit: e.Unit, Detail: e.Detail})
-	}
+	out := eventsOut{header: h, Clamped: clamped}
+	out.Events, out.page = paginate(all, in.pageArgs)
 	return out, nil
 }

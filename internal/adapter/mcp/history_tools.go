@@ -164,18 +164,6 @@ func (a filterArgs) filter() (usecase.GameFilter, error) {
 	}, nil
 }
 
-type pageArgs struct {
-	Limit  int `json:"limit,omitempty" jsonschema:"page size; default 50, max 500"`
-	Offset int `json:"offset,omitempty" jsonschema:"number of results to skip"`
-}
-
-func (p pageArgs) check() error {
-	if p.Limit < 0 || p.Offset < 0 {
-		return fmt.Errorf("limit and offset must not be negative")
-	}
-	return nil
-}
-
 // --- find_games ---
 
 type findGamesIn struct {

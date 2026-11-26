@@ -206,46 +206,57 @@ func TestServer_Tools(t *testing.T) {
 
 func TestServer_BuildOrderWorkers(t *testing.T) {
 	f := newFixture(t)
-	var bo struct {
-		Players []struct {
-			Player struct {
-				ID   int
-				Name string
-				IsMe bool `json:"is_me"`
-			}
-			Steps []struct {
-				Time   struct{ S float64 }
-				Name   string
-				Kind   string
-				Approx bool
-			}
-			Workers struct {
-				Built     int
-				Reached22 *struct{ S float64 } `json:"reached_22"`
-			}
-		}
+	type ref struct {
+		ID   int
+		Name string
+		IsMe bool `json:"is_me"`
 	}
-	f.ok(t, "get_build_order", map[string]any{"game_id": f.gameID}, &bo)
-	if len(bo.Players) < 2 {
-		t.Fatalf("players = %+v", bo.Players)
+	var bo struct {
+		Steps []struct {
+			Player ref
+			Time   struct{ S float64 }
+			Name   string
+			Kind   string
+			Approx bool
+		}
+		Workers []struct {
+			Player    ref
+			Built     int
+			Reached22 *struct{ S float64 } `json:"reached_22"`
+		}
+		Total     int
+		Truncated bool
+	}
+	f.ok(t, "get_build_order", map[string]any{"game_id": f.gameID, "limit": 500}, &bo)
+	if len(bo.Workers) < 2 || bo.Truncated || len(bo.Steps) != bo.Total {
+		t.Fatalf("workers = %+v, %d steps of %d, truncated %v", bo.Workers, len(bo.Steps), bo.Total, bo.Truncated)
 	}
 	sawMe := false
-	for _, p := range bo.Players {
-		sawMe = sawMe || p.Player.IsMe
-		if p.Workers.Built == 0 || p.Workers.Reached22 == nil {
-			t.Errorf("%s: worker summary %+v", p.Player.Name, p.Workers)
+	steps := map[int]int{}
+	for _, w := range bo.Workers {
+		sawMe = sawMe || w.Player.IsMe
+		if w.Built == 0 || w.Reached22 == nil {
+			t.Errorf("%s: worker summary %+v", w.Player.Name, w)
 		}
-		if len(p.Steps) == 0 {
-			t.Errorf("%s: no steps", p.Player.Name)
+	}
+	last := map[int]float64{}
+	for i, s := range bo.Steps {
+		steps[s.Player.ID]++
+		switch s.Name {
+		case "Probe", "SCV", "Drone":
+			t.Errorf("worker step %+v in default build order", s)
 		}
-		for _, s := range p.Steps {
-			switch s.Name {
-			case "Probe", "SCV", "Drone":
-				t.Errorf("%s: worker step %+v in default build order", p.Player.Name, s)
-			}
-			if s.Kind == "upgrade" && !s.Approx {
-				t.Errorf("upgrade step not flagged approximate: %+v", s)
-			}
+		if s.Kind == "upgrade" && !s.Approx {
+			t.Errorf("upgrade step not flagged approximate: %+v", s)
+		}
+		if i > 0 && bo.Steps[i-1].Player.ID > s.Player.ID || s.Time.S < last[s.Player.ID] {
+			t.Errorf("steps not player by player in time order at %d: %+v", i, s)
+		}
+		last[s.Player.ID] = s.Time.S
+	}
+	for _, w := range bo.Workers {
+		if steps[w.Player.ID] == 0 {
+			t.Errorf("%s: no steps", w.Player.Name)
 		}
 	}
 	if !sawMe {
@@ -253,12 +264,12 @@ func TestServer_BuildOrderWorkers(t *testing.T) {
 	}
 
 	f.ok(t, "get_build_order", map[string]any{"game_id": f.gameID, "player": "me", "until": "3:00"}, &bo)
-	if len(bo.Players) != 1 || !bo.Players[0].Player.IsMe {
-		t.Fatalf("player me: %+v", bo.Players)
+	if len(bo.Workers) != 1 || !bo.Workers[0].Player.IsMe {
+		t.Fatalf("player me: %+v", bo.Workers)
 	}
-	for _, s := range bo.Players[0].Steps {
-		if s.Time.S > 180 {
-			t.Errorf("step after until: %+v", s)
+	for _, s := range bo.Steps {
+		if s.Time.S > 180 || !s.Player.IsMe {
+			t.Errorf("step after until or of another player: %+v", s)
 		}
 	}
 }
@@ -339,5 +350,70 @@ func TestServer_NoCosmeticNoise(t *testing.T) {
 		if noise(e.Text) || strings.Contains(e.Text, "Spray") {
 			t.Errorf("cosmetic notable event %+v", e)
 		}
+	}
+}
+
+// Every list-returning tool pages with limit/offset and reports total and
+// truncated.
+func TestServer_Paging(t *testing.T) {
+	f := newFixture(t)
+	type page struct {
+		Total, Offset int
+		Truncated     bool
+		Steps         []json.RawMessage
+		Signals       []json.RawMessage
+		Engagements   []json.RawMessage
+		Events        []json.RawMessage
+		Games         []json.RawMessage
+		Values        []json.RawMessage
+	}
+	items := func(p page) int {
+		return len(p.Steps) + len(p.Signals) + len(p.Engagements) + len(p.Events) + len(p.Games) + len(p.Values)
+	}
+	g := func(kv ...any) map[string]any {
+		m := map[string]any{"game_id": f.gameID}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		return m
+	}
+	nog := func(kv ...any) map[string]any {
+		m := g(kv...)
+		delete(m, "game_id")
+		return m
+	}
+	stats := []any{"metric", "apm", "player", "any", "race", "Protoss"}
+	cases := []struct {
+		tool string
+		args func(kv ...any) map[string]any
+		base []any
+	}{
+		{"get_build_order", g, nil},
+		{"get_signals", g, nil},
+		{"get_engagements", g, nil},
+		{"get_events", g, nil},
+		{"find_games", nog, nil},
+		{"history_stats", nog, stats},
+	}
+	for _, c := range cases {
+		with := func(kv ...any) map[string]any { return c.args(append(append([]any{}, c.base...), kv...)...) }
+		var p page
+		f.ok(t, c.tool, with("limit", 2), &p)
+		if items(p) != 2 || !p.Truncated || p.Total <= 2 || p.Offset != 0 {
+			t.Errorf("%s limit 2: %d items, total %d, truncated %v", c.tool, items(p), p.Total, p.Truncated)
+		}
+		total := p.Total
+		p = page{}
+		f.ok(t, c.tool, with("limit", 2, "offset", total-1), &p)
+		if items(p) != 1 || p.Truncated || p.Total != total || p.Offset != total-1 {
+			t.Errorf("%s last page: %d items, total %d, truncated %v", c.tool, items(p), p.Total, p.Truncated)
+		}
+		p = page{}
+		f.ok(t, c.tool, with("offset", 100000), &p)
+		if items(p) != 0 || p.Truncated || p.Total != total {
+			t.Errorf("%s offset past end: %d items, total %d, truncated %v", c.tool, items(p), p.Total, p.Truncated)
+		}
+		f.fails(t, c.tool, with("limit", -1), "negative")
+		f.fails(t, c.tool, with("offset", -1), "negative")
 	}
 }
