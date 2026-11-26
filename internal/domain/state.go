@@ -40,7 +40,8 @@ type GameState struct {
 	Recent  []NotableEvent
 }
 
-func clampLoop(l, duration Loop) (Loop, bool) {
+// ClampLoop clamps l to [0, duration] and reports whether it was changed.
+func ClampLoop(l, duration Loop) (Loop, bool) {
 	switch {
 	case l < 0:
 		return 0, true
@@ -59,7 +60,7 @@ func StateAt(r Replay, t *UnitTracker, eng []Engagement, at Loop, window Loop) G
 	if t == nil {
 		t = NewUnitTracker(r.Events)
 	}
-	at, clamped := clampLoop(at, r.Duration)
+	at, clamped := ClampLoop(at, r.Duration)
 	gs := GameState{Loop: at, Clamped: clamped}
 	from := at - window
 
@@ -164,8 +165,8 @@ func FilterEvents(r Replay, t *UnitTracker, f EventFilter) []EventRow {
 	if f.To == 0 {
 		f.To = r.Duration
 	}
-	f.From, _ = clampLoop(f.From, r.Duration)
-	f.To, _ = clampLoop(f.To, r.Duration)
+	f.From, _ = ClampLoop(f.From, r.Duration)
+	f.To, _ = ClampLoop(f.To, r.Duration)
 
 	set := func(ss []string) map[string]bool {
 		if len(ss) == 0 {

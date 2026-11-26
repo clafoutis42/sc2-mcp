@@ -1,0 +1,146 @@
+// Package usecase holds the application services and the ports (interfaces)
+// that adapters implement. It depends only on the stdlib and domain.
+package usecase
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/clafoutis/scii-mcp/internal/domain"
+)
+
+// Sentinel errors; match with errors.Is.
+var (
+	ErrNotFound    = errors.New("game not found")
+	ErrArcade      = errors.New("arcade game: only the overview is available")
+	ErrFileMissing = errors.New("replay file missing")
+)
+
+// ReplayParser decodes a replay file.
+type ReplayParser interface {
+	Parse(path string) (domain.Replay, error)
+}
+
+// ReplayFile is a replay found by a ReplaySource.
+type ReplayFile struct {
+	Path        string
+	Size        int64
+	ModTime     time.Time
+	IsReference bool
+}
+
+// ReplaySource lists replay files and computes their game ID (first 16 hex
+// chars of the SHA-256 of the file content).
+type ReplaySource interface {
+	List() ([]ReplayFile, error)
+	Hash(path string) (string, error)
+}
+
+// GameRecord is an indexed game. Replay is stored without events.
+type GameRecord struct {
+	ID, Path            string
+	Size                int64
+	ModTime             time.Time
+	IsMine, IsReference bool
+	Replay              domain.Replay
+	AnalysisVersion     int
+	Error               string
+}
+
+// FileState is what the index knows about a file, to detect changes.
+type FileState struct {
+	ID              string
+	Size            int64
+	ModTime         time.Time
+	AnalysisVersion int
+}
+
+// GameFilter selects indexed games. Nil bools and empty strings/zero values
+// do not filter.
+type GameFilter struct {
+	IsMine, IsReference                           *bool
+	Matchup                                       string
+	Mode, Map, Result, OpponentName, OpponentRace string
+	From, To                                      time.Time
+	MinDuration, MaxDuration                      float64 // seconds
+	Limit, Offset                                 int
+	Order                                         string // "date_desc" default
+}
+
+// PlayerSelector picks the player(s) a metric is read for.
+type PlayerSelector struct {
+	Me   bool
+	Name string
+	Race string
+}
+
+// MetricQuery asks for one metric across the games matching Filter.
+type MetricQuery struct {
+	Metric  string
+	Param   string
+	Players PlayerSelector
+	Filter  GameFilter
+}
+
+// MetricValue is one metric value for one player in one game.
+type MetricValue struct {
+	GameID               string
+	PlayedAt             time.Time
+	Player               string
+	Matchup, Map, Result string
+	Value                float64
+}
+
+// QueryResult is the result of a read-only SQL query.
+type QueryResult struct {
+	Columns   []string
+	Rows      [][]any
+	Truncated bool
+}
+
+// SchemaDoc documents the queryable index schema.
+type SchemaDoc struct {
+	Version  int
+	Tables   []TableDoc
+	Examples []string
+}
+
+// TableDoc documents one table.
+type TableDoc struct {
+	Name, Description string
+	Columns           []ColumnDoc
+}
+
+// ColumnDoc documents one column.
+type ColumnDoc struct {
+	Name, Type, Description string
+}
+
+// GameIndex is the persistent game index.
+type GameIndex interface {
+	Upsert(ctx context.Context, g GameRecord, ms []domain.Milestone, snaps []domain.Snapshot, sigs []domain.Signal, eng []domain.Engagement) error
+	Get(ctx context.Context, id string) (GameRecord, error)  // ErrNotFound
+	Known(ctx context.Context) (map[string]FileState, error) // path → state
+	Remove(ctx context.Context, paths []string) error
+	RecomputeMine(ctx context.Context, mine []string) error
+	Find(ctx context.Context, f GameFilter) ([]GameRecord, int, error)
+	MetricValues(ctx context.Context, m MetricQuery) ([]MetricValue, error)
+	Schema() SchemaDoc
+	Query(ctx context.Context, sql string) (QueryResult, error)
+}
+
+// Analyzed is a fully decoded game ready for analysis.
+type Analyzed struct {
+	ID          string
+	Replay      domain.Replay
+	Tracker     *domain.UnitTracker
+	Engagements []domain.Engagement
+}
+
+// ReplayCache keeps recently analyzed games. Implementations must be safe
+// for concurrent use.
+type ReplayCache interface {
+	Get(id string) (*Analyzed, bool)
+	Put(id string, a *Analyzed)
+}
