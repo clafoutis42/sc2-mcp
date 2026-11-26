@@ -44,7 +44,16 @@ func NewSource(replayDirs, referenceDirs []string, opts ...Option) *Source {
 func (s *Source) List() ([]usecase.ReplayFile, error) {
 	refRoots := s.expand(s.referenceDirs)
 	roots := append(append([]string{}, refRoots...), s.expand(s.replayDirs)...)
+	return s.walk(roots, func(p string) bool { return underAny(p, refRoots) })
+}
 
+// ListDir walks one directory (may contain "~" and globs) and returns its
+// replays, all flagged with isReference.
+func (s *Source) ListDir(dir string, isReference bool) ([]usecase.ReplayFile, error) {
+	return s.walk(s.expand([]string{dir}), func(string) bool { return isReference })
+}
+
+func (s *Source) walk(roots []string, isRef func(string) bool) ([]usecase.ReplayFile, error) {
 	seen := map[string]bool{}
 	var out []usecase.ReplayFile
 	for _, root := range roots {
@@ -67,7 +76,7 @@ func (s *Source) List() ([]usecase.ReplayFile, error) {
 			seen[p] = true
 			out = append(out, usecase.ReplayFile{
 				Path: p, Size: info.Size(), ModTime: info.ModTime(),
-				IsReference: underAny(p, refRoots),
+				IsReference: isRef(p),
 			})
 			return nil
 		})

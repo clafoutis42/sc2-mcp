@@ -154,3 +154,16 @@ func TestHash_MissingFileWrapsNotExist(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestListDir_OneDirWithFlag(t *testing.T) {
+	configured, other := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(configured, "c.SC2Replay"), "c")
+	write(t, filepath.Join(other, "sub", "o.SC2Replay"), "o")
+	files, err := fs.NewSource([]string{configured}, nil, quiet()).ListDir(other, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || filepath.Base(files[0].Path) != "o.SC2Replay" || !files[0].IsReference {
+		t.Fatalf("got %+v", files)
+	}
+}

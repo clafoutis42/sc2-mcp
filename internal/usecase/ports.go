@@ -34,6 +34,8 @@ type ReplayFile struct {
 // chars of the SHA-256 of the file content).
 type ReplaySource interface {
 	List() ([]ReplayFile, error)
+	// ListDir lists one ad-hoc directory, flagging every file with isReference.
+	ListDir(dir string, isReference bool) ([]ReplayFile, error)
 	Hash(path string) (string, error)
 }
 

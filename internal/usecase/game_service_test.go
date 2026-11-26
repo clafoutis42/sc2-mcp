@@ -27,7 +27,8 @@ func (p *fakeParser) Parse(string) (domain.Replay, error) {
 
 type fakeSource struct{ hashes map[string]string }
 
-func (s fakeSource) List() ([]ReplayFile, error) { return nil, nil }
+func (s fakeSource) List() ([]ReplayFile, error)                { return nil, nil }
+func (s fakeSource) ListDir(string, bool) ([]ReplayFile, error) { return nil, nil }
 func (s fakeSource) Hash(path string) (string, error) {
 	h, ok := s.hashes[path]
 	if !ok {
