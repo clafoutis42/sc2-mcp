@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net/url"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/clafoutis/scii-mcp/internal/usecase"
+	msqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -18,23 +21,103 @@ const (
 	maxQueryRows = 500
 )
 
-// openReadOnly opens the pool Query runs on: read-only at the file level
-// (mode=ro) and at the connection level (query_only). It sees what the
-// writer commits (WAL).
+// The read-only pool is guarded in layers, each holding on its own:
+//   - mode=ro (URI): the main database file is opened read-only, so no
+//     write to it can succeed. It does not cover attached databases.
+//   - query_only (pragma): every statement that SQLite does not consider
+//     read-only fails. ATTACH counts as read-only and the pragma can be
+//     switched off again, so it is not enough alone.
+//   - readOnlyAuthorizer (installed on every connection by the pool's
+//     driver): only SELECT, reads, recursive CTEs, functions other than
+//     bannedFuncs and the infoPragmas compile; ATTACH, DETACH, every other
+//     PRAGMA (so query_only cannot be turned off), writes, DDL and
+//     transactions are denied.
+//   - SQLITE_LIMIT_ATTACHED = 0 (set by roConn before each use): ATTACH
+//     fails, so no other file can be created or written.
+//
+// checkReadOnly adds a lexical check in front of all of these.
+
+// infoPragmas are the schema-introspection pragmas allowed as table-valued
+// functions (e.g. pragma_table_info('games')); none of them can set anything.
+var infoPragmas = map[string]bool{
+	"table_info": true, "table_xinfo": true, "table_list": true,
+	"index_list": true, "index_info": true, "index_xinfo": true, "foreign_key_list": true,
+}
+
+// readOnlyAuthorizer allows only what a SELECT needs.
+func readOnlyAuthorizer(action msqlite.AuthorizerActionCode, arg1, arg2, _, _ string) msqlite.AuthorizerReturnCode {
+	switch action {
+	case msqlite.AuthSelect, msqlite.AuthRead, msqlite.AuthRecursive:
+		return msqlite.AuthorizerOK
+	case msqlite.AuthFunction: // arg2 is the function name
+		if !bannedFuncs[strings.ToLower(arg2)] {
+			return msqlite.AuthorizerOK
+		}
+	case msqlite.AuthPragma: // arg1 is the pragma name
+		if infoPragmas[strings.ToLower(arg1)] {
+			return msqlite.AuthorizerOK
+		}
+	}
+	return msqlite.AuthorizerDeny
+}
+
+// roConnector opens the read-only pool's connections through a private
+// driver whose hook installs readOnlyAuthorizer on each of them.
+type roConnector struct {
+	d   *msqlite.Driver
+	dsn string
+}
+
+func (c roConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.d.Open(c.dsn)
+}
+
+func (c roConnector) Driver() driver.Driver { return c.d }
+
+// openReadOnly opens the pool Query runs on (see the layers above). It sees
+// what the writer commits (WAL).
 func openReadOnly(path string) (*sql.DB, error) {
 	dsn, err := fileURI(path, "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
+	d := &msqlite.Driver{}
+	d.RegisterConnectionHook(func(c msqlite.ExecQuerierContext, _ string) error {
+		r, ok := c.(msqlite.AuthorizerRegisterer)
+		if !ok {
+			return fmt.Errorf("sqlite driver connection %T has no authorizer", c)
+		}
+		return r.RegisterAuthorizer(readOnlyAuthorizer)
+	})
+	db := sql.OpenDB(roConnector{d: d, dsn: dsn})
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
+}
+
+// limitAttached forbids ATTACH on conn (SQLITE_LIMIT_ATTACHED = 0).
+func limitAttached(conn *sql.Conn) error {
+	_, err := msqlite.Limit(conn, sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+	return err
+}
+
+// roConn returns a read-only pool connection with ATTACH forbidden. The
+// caller closes it.
+func (x *Index) roConn(ctx context.Context) (*sql.Conn, error) {
+	conn, err := x.ro.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := limitAttached(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
 }
 
 // fileURI returns the SQLite URI DSN of path with the given query. The path
@@ -56,7 +139,12 @@ func (x *Index) Query(ctx context.Context, q string) (usecase.QueryResult, error
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	rows, err := x.ro.QueryContext(ctx, q)
+	conn, err := x.roConn(ctx)
+	if err != nil {
+		return usecase.QueryResult{}, fmt.Errorf("query: %w", err)
+	}
+	defer conn.Close()
+	rows, err := conn.QueryContext(ctx, q)
 	if err != nil {
 		return usecase.QueryResult{}, fmt.Errorf("query: %w", err)
 	}
@@ -189,7 +277,7 @@ func isWordByte(c byte) bool {
 
 // checkReadOnly accepts a single SELECT or WITH statement (comments
 // ignored, one trailing ';' allowed) that uses no banned word or function.
-// It is one layer only: Query also runs on a mode=ro, query_only pool.
+// It is the first layer only; see the read-only pool layers above.
 func checkReadOnly(q string) error {
 	toks, err := tokenize(q)
 	if err != nil {
