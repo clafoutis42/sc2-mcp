@@ -63,6 +63,11 @@ func TestParse_RealReplays(t *testing.T) {
 					t.Fatalf("UnitBorn %s owned by unknown player %d", b.Type, b.Player)
 				}
 			}
+			if r.Mode != domain.ModeArcade && r.IsBlizzardMap {
+				if unknown := unknownPlayerUnitTypes(r.Events); len(unknown) > 0 {
+					t.Errorf("player unit types missing from unit table: %v", unknown)
+				}
+			}
 			if r.Mode == domain.Mode1v1 && r.IsBlizzardMap {
 				if len(r.Players) != 2 {
 					t.Fatalf("1v1 with %d players", len(r.Players))
@@ -274,4 +279,40 @@ func TestChat_AISetupWithoutUserIDDoesNotStealHumanChat(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
+}
+
+// unknownPlayerUnitTypes lists unit types (born, initiated or morphed into)
+// owned by a player that domain.LookupUnit does not know.
+func unknownPlayerUnitTypes(events []domain.Event) []string {
+	owned := map[int64]bool{}
+	seen := map[string]bool{}
+	check := func(typ string) {
+		if _, ok := domain.LookupUnit(typ); !ok {
+			seen[typ] = true
+		}
+	}
+	for _, e := range events {
+		switch e := e.(type) {
+		case domain.UnitBorn:
+			if e.Player > 0 {
+				owned[e.Tag] = true
+				check(e.Type)
+			}
+		case domain.UnitInit:
+			if e.Player > 0 {
+				owned[e.Tag] = true
+				check(e.Type)
+			}
+		case domain.UnitTypeChange:
+			if owned[e.Tag] {
+				check(e.NewType)
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for typ := range seen {
+		out = append(out, typ)
+	}
+	sort.Strings(out)
+	return out
 }
