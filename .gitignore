@@ -1,0 +1,4 @@
+testdata/replays/*
+!testdata/replays/.keep
+/sc2mcp
+*.db
