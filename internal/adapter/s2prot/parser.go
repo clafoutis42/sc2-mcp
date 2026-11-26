@@ -221,7 +221,7 @@ type detailsPlayer struct {
 type playerSetup struct {
 	PlayerID int
 	Slot     int
-	UserID   int
+	UserID   int // -1 when absent (AI players have no user)
 }
 
 func detailsPlayers(det *rep.Details, ini *rep.InitData) []detailsPlayer {
@@ -383,10 +383,16 @@ func playerSetups(evts []s2prot.Event) []playerSetup {
 	var out []playerSetup
 	for _, e := range evts {
 		if e.EvtType.Name == "PlayerSetup" {
+			// userId is optional: Int would turn a missing one into 0, which
+			// is a real user ID (usually the first human).
+			uid := -1
+			if v, ok := e.Value("userId").(int64); ok {
+				uid = int(v)
+			}
 			out = append(out, playerSetup{
 				PlayerID: int(e.Int("playerId")),
 				Slot:     int(e.Int("slotId")),
-				UserID:   int(e.Int("userId")),
+				UserID:   uid,
 			})
 		}
 	}
@@ -448,7 +454,9 @@ func playerStats(loop domain.Loop, e s2prot.Event) domain.PlayerStats {
 func chat(msgs []s2prot.Event, setups []playerSetup) []domain.ChatMessage {
 	byUser := make(map[int]int, len(setups))
 	for _, s := range setups {
-		byUser[s.UserID] = s.PlayerID
+		if s.UserID >= 0 {
+			byUser[s.UserID] = s.PlayerID
+		}
 	}
 	var out []domain.ChatMessage
 	for _, e := range msgs {

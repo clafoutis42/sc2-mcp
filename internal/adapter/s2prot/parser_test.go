@@ -253,3 +253,25 @@ func summary(r domain.Replay) string {
 	}
 	return r.Map + " | " + string(r.Mode) + " | " + strings.Join(ps, ", ") + " | " + string(r.Status)
 }
+
+func TestChat_AISetupWithoutUserIDDoesNotStealHumanChat(t *testing.T) {
+	setupType := &s2prot.EvtType{Name: "PlayerSetup"}
+	chatType := &s2prot.EvtType{Name: "Chat"}
+	tracker := []s2prot.Event{
+		// Human: userId 0. AI: optional userId absent (decoded as nil).
+		{Struct: s2prot.Struct{"loop": int64(0), "playerId": int64(1), "slotId": int64(0), "userId": int64(0)}, EvtType: setupType},
+		{Struct: s2prot.Struct{"loop": int64(0), "playerId": int64(2), "slotId": int64(1), "userId": nil}, EvtType: setupType},
+	}
+	msgs := []s2prot.Event{
+		{Struct: s2prot.Struct{"loop": int64(100), "userid": s2prot.Struct{"userId": int64(0)}, "string": "gl hf"}, EvtType: chatType},
+		{Struct: s2prot.Struct{"loop": int64(200), "userid": s2prot.Struct{"userId": int64(5)}, "string": "obs here"}, EvtType: chatType},
+	}
+	got := chat(msgs, playerSetups(tracker))
+	want := []domain.ChatMessage{
+		{Loop: 100, Player: 1, Text: "gl hf"},
+		{Loop: 200, Player: 0, Text: "obs here"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
