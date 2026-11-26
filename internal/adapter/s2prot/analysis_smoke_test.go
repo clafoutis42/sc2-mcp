@@ -55,3 +55,35 @@ func TestAnalysis_RealReplays(t *testing.T) {
 		})
 	}
 }
+
+// Every 1v1 replay longer than 5 minutes has at least one engagement, and
+// signals compute without panicking with sane windows.
+func TestEngagementsAndSignals_RealReplays(t *testing.T) {
+	p := NewParser()
+	for _, f := range testReplays(t) {
+		t.Run(filepath.Base(f), func(t *testing.T) {
+			r, err := p.Parse(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Mode != domain.Mode1v1 {
+				t.Skipf("mode %s", r.Mode)
+			}
+			tr := domain.NewUnitTracker(r.Events)
+			eng := domain.Engagements(r, tr)
+			if r.Duration.Seconds() > 300 && len(eng) == 0 {
+				t.Errorf("%s game: no engagements", r.Duration.Clock())
+			}
+			counts := map[domain.SignalKind]int{}
+			for _, pl := range r.Players {
+				for _, s := range domain.Signals(r, tr, pl.ID, domain.DefaultSignalConfig()) {
+					if s.End < s.Start || s.Start < 0 || s.Player != pl.ID || s.Detail == "" {
+						t.Errorf("bad signal %+v", s)
+					}
+					counts[s.Kind]++
+				}
+			}
+			t.Logf("%s: %d engagements, signals %v", r.Duration.Clock(), len(eng), counts)
+		})
+	}
+}
