@@ -1,0 +1,5 @@
+github.com/icza/mpq v0.0.0-20170726141842-266342679beb/go.mod h1:iWOw+dZSITjPKFPiCNT7QE+xENOlT/YrBtMYkImipFo=
+github.com/icza/mpq v0.0.0-20230330132843-d3cdc0b651b7 h1:uWfnpztXMlK2068Uuv23eGsFsQpORS0UxYosbhPCMsI=
+github.com/icza/mpq v0.0.0-20230330132843-d3cdc0b651b7/go.mod h1:uZjJdSdZs2x2Gq+6/NdJE7nJ1upyftiNnw1ZMCFH+tc=
+github.com/icza/s2prot v1.5.2-0.20260901194732-bfc6da08753d h1:S6Lwq/sbuMIYzUvx5uH6kTDWoZKvy5te6GQaCc42N9I=
+github.com/icza/s2prot v1.5.2-0.20260901194732-bfc6da08753d/go.mod h1:Aw3BgGOZ83Qkxmz90i22WFCMiDU4oOFT5D3hoDLBl3E=
