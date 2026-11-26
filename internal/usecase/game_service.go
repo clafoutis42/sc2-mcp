@@ -22,6 +22,9 @@ func NewGameService(p ReplayParser, idx GameIndex, src ReplaySource, c ReplayCac
 	return &GameService{parser: p, idx: idx, src: src, cache: c, mine: mine}
 }
 
+// Mine returns a copy of the user's configured player names ("me").
+func (s *GameService) Mine() []string { return append([]string(nil), s.mine...) }
+
 // OverviewPlayer is a player plus whether it is the user.
 type OverviewPlayer struct {
 	domain.Player
