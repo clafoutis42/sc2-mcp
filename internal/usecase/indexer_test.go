@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ type idxSource struct {
 	dirFiles []ReplayFile
 	ids      map[string]string // path -> id (default: "id-"+path)
 	hashes   int
+	missing  map[string]bool // paths whose Hash reports not-exist
 }
 
 func (s *idxSource) List() ([]ReplayFile, error) {
@@ -36,6 +38,9 @@ func (s *idxSource) Hash(p string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hashes++
+	if s.missing[p] {
+		return "", fmt.Errorf("hash %s: %w", p, os.ErrNotExist)
+	}
 	if id, ok := s.ids[p]; ok {
 		return id, nil
 	}
@@ -230,6 +235,7 @@ func TestIndexer_RemovesMissingFiles(t *testing.T) {
 	ix := newTestIndexer(src, p, idx)
 	ix.Run(context.Background(), "")
 	src.files = src.files[:1]
+	src.missing = map[string]bool{"b": true}
 	st, _ := ix.Run(context.Background(), "")
 	if st.Removed != 1 || len(idx.rows) != 1 || idx.removed[0] != "b" {
 		t.Fatalf("%+v rows=%d removed=%v", st, len(idx.rows), idx.removed)
@@ -323,5 +329,31 @@ func TestIndexer_CancelledContext(t *testing.T) {
 	}
 	if ix.Status(context.Background()).Running {
 		t.Error("still running")
+	}
+}
+
+func TestIndexer_ConfiguredRunKeepsExtraDirRows(t *testing.T) {
+	src := &idxSource{files: []ReplayFile{rf("a")}, dirFiles: []ReplayFile{rf("x"), rf("y")}}
+	idx := newMemIndex()
+	ix := newTestIndexer(src, &idxParser{}, idx)
+	ctx := context.Background()
+	ix.Run(ctx, "")
+	ix.Run(ctx, "/extra")
+	st, _ := ix.Run(ctx, "")
+	if st.Removed != 0 || len(idx.rows) != 3 {
+		t.Fatalf("extra rows lost: %+v rows=%d", st, len(idx.rows))
+	}
+	// an extra file deleted from disk is removed, the other kept
+	src.missing = map[string]bool{"x": true}
+	st, _ = ix.Run(ctx, "")
+	if _, ok := idx.rows["x"]; st.Removed != 1 || ok || len(idx.rows) != 2 {
+		t.Fatalf("%+v rows=%v", st, idx.rows)
+	}
+	// a configured file deleted is removed too
+	src.files = nil
+	src.missing["a"] = true
+	st, _ = ix.Run(ctx, "")
+	if _, ok := idx.rows["a"]; ok {
+		t.Fatalf("a not removed: %+v", st)
 	}
 }

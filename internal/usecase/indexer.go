@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	stdfs "io/fs"
 	"log/slog"
 	"runtime"
 	"sort"
@@ -190,6 +191,10 @@ func (i *Indexer) run(ctx context.Context, extraDir string) error {
 			best[e.id] = e
 		}
 	}
+	listed := map[string]bool{}
+	for _, f := range files {
+		listed[f.Path] = true
+	}
 	winners := map[string]bool{}
 	for _, e := range best {
 		winners[e.f.Path] = true
@@ -202,7 +207,16 @@ func (i *Indexer) run(ctx context.Context, extraDir string) error {
 			if j := jobs[p]; j != nil && j.err != nil {
 				continue // hash error: keep the stale row
 			}
-			if !winners[p] {
+			if winners[p] {
+				continue
+			}
+			if listed[p] {
+				gone = append(gone, p) // duplicate content that lost the dedupe
+				continue
+			}
+			// Not listed: maybe indexed by an earlier extraDir run. Remove only
+			// if the file is confirmed gone.
+			if _, err := i.src.Hash(p); errors.Is(err, stdfs.ErrNotExist) {
 				gone = append(gone, p)
 			}
 		}
