@@ -25,6 +25,7 @@ var _ usecase.GameIndex = (*Index)(nil)
 // Index is the persistent game index. It is safe for concurrent use.
 type Index struct {
 	db *sql.DB
+	ro *sql.DB // read-only connection pool for Query
 
 	mu   sync.RWMutex
 	mine []string // player names applied by the last RecomputeMine
@@ -38,7 +39,10 @@ func Open(path string) (*Index, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create index dir: %w", err)
 	}
-	dsn := path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+	dsn, err := fileURI(path, "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)")
+	if err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open index %s: %w", path, err)
@@ -52,11 +56,15 @@ func Open(path string) (*Index, error) {
 		db.Close()
 		return nil, fmt.Errorf("load index %s: %w", path, err)
 	}
+	if x.ro, err = openReadOnly(path); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open index %s read-only: %w", path, err)
+	}
 	return x, nil
 }
 
 // Close closes the database.
-func (x *Index) Close() error { return x.db.Close() }
+func (x *Index) Close() error { return errors.Join(x.ro.Close(), x.db.Close()) }
 
 func (x *Index) migrate() error {
 	tx, err := x.db.Begin()
@@ -455,23 +463,22 @@ var orders = map[string]string{
 	"duration_asc":  "g.duration_s ASC, g.id",
 }
 
-// Find returns one page of the games matching f, and the total number of
-// matches. The perspective player of a game (for Matchup, Result and the
-// opponent filters) is the me-player (lowest player_id with is_me) in games
-// that are mine, else the lowest player_id; opponents are players on another
-// team. Map matches case-insensitively as a substring; OpponentName matches
-// a normalized name exactly. Limit <= 0 means no limit.
-func (x *Index) Find(ctx context.Context, f usecase.GameFilter) ([]usecase.GameRecord, int, error) {
+// perspectiveJoin joins, as "me", the perspective player of each game g:
+// the me-player (lowest player_id with is_me) in games that are mine, else
+// the lowest player_id.
+const perspectiveJoin = `LEFT JOIN players me ON me.game_id = g.id AND me.player_id = COALESCE(
+		(SELECT MIN(p.player_id) FROM players p WHERE p.game_id = g.id AND p.is_me = 1),
+		(SELECT MIN(p.player_id) FROM players p WHERE p.game_id = g.id))`
+
+// gameFilter translates f (except Limit and Offset) into an ORDER BY clause
+// and WHERE conditions with their args, over "games g" + perspectiveJoin.
+func gameFilter(f usecase.GameFilter) (order string, conds []string, args []any, err error) {
 	order, ok := orders[f.Order]
 	if !ok {
-		return nil, 0, fmt.Errorf("unknown order %q (want date_desc, date_asc, duration_desc or duration_asc)", f.Order)
+		return "", nil, nil, fmt.Errorf("unknown order %q (want date_desc, date_asc, duration_desc or duration_asc)", f.Order)
 	}
-	var (
-		where []string
-		args  []any
-	)
 	add := func(cond string, a ...any) {
-		where = append(where, cond)
+		conds = append(conds, cond)
 		args = append(args, a...)
 	}
 	const opponent = `EXISTS (SELECT 1 FROM players o WHERE o.game_id = g.id AND o.team <> me.team AND `
@@ -484,7 +491,7 @@ func (x *Index) Find(ctx context.Context, f usecase.GameFilter) ([]usecase.GameR
 	if f.Matchup != "" {
 		m := matchupRe.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(f.Matchup)))
 		if m == nil {
-			return nil, 0, fmt.Errorf("bad matchup %q (want e.g. PvZ: race initials T/P/Z/R)", f.Matchup)
+			return "", nil, nil, fmt.Errorf("bad matchup %q (want e.g. PvZ: race initials T/P/Z/R)", f.Matchup)
 		}
 		add(`substr(me.race, 1, 1) = ?`, m[1])
 		add(opponent+`substr(o.race, 1, 1) = ?)`, m[2])
@@ -504,7 +511,7 @@ func (x *Index) Find(ctx context.Context, f usecase.GameFilter) ([]usecase.GameR
 	if f.OpponentRace != "" {
 		r, err := raceInitial(f.OpponentRace)
 		if err != nil {
-			return nil, 0, err
+			return "", nil, nil, err
 		}
 		add(opponent+`substr(o.race, 1, 1) = ?)`, r)
 	}
@@ -520,12 +527,23 @@ func (x *Index) Find(ctx context.Context, f usecase.GameFilter) ([]usecase.GameR
 	if f.MaxDuration > 0 {
 		add(`g.duration_s <= ?`, f.MaxDuration)
 	}
+	return order, conds, args, nil
+}
 
-	from := `FROM games g LEFT JOIN players me ON me.game_id = g.id AND me.player_id = COALESCE(
-		(SELECT MIN(p.player_id) FROM players p WHERE p.game_id = g.id AND p.is_me = 1),
-		(SELECT MIN(p.player_id) FROM players p WHERE p.game_id = g.id))`
-	if len(where) > 0 {
-		from += ` WHERE ` + strings.Join(where, ` AND `)
+// Find returns one page of the games matching f, and the total number of
+// matches. The perspective player of a game (for Matchup, Result and the
+// opponent filters) is the me-player (lowest player_id with is_me) in games
+// that are mine, else the lowest player_id; opponents are players on another
+// team. Map matches case-insensitively as a substring; OpponentName matches
+// a normalized name exactly. Limit <= 0 means no limit.
+func (x *Index) Find(ctx context.Context, f usecase.GameFilter) ([]usecase.GameRecord, int, error) {
+	order, conds, args, err := gameFilter(f)
+	if err != nil {
+		return nil, 0, err
+	}
+	from := `FROM games g ` + perspectiveJoin
+	if len(conds) > 0 {
+		from += ` WHERE ` + strings.Join(conds, ` AND `)
 	}
 
 	var total int
@@ -558,16 +576,4 @@ func (x *Index) Find(ctx context.Context, f usecase.GameFilter) ([]usecase.GameR
 		return nil, 0, err
 	}
 	return games, total, nil
-}
-
-var errNotImplemented = errors.New("not implemented yet")
-
-// MetricValues is not implemented yet (Task 11).
-func (x *Index) MetricValues(context.Context, usecase.MetricQuery) ([]usecase.MetricValue, error) {
-	return nil, fmt.Errorf("sqlite: MetricValues: %w", errNotImplemented)
-}
-
-// Query is not implemented yet (Task 11).
-func (x *Index) Query(context.Context, string) (usecase.QueryResult, error) {
-	return usecase.QueryResult{}, fmt.Errorf("sqlite: Query: %w", errNotImplemented)
 }

@@ -71,14 +71,21 @@ type GameFilter struct {
 	Order                                         string // "date_desc" default
 }
 
-// PlayerSelector picks the player(s) a metric is read for.
+// PlayerSelector picks the player(s) a metric is read for, in every game
+// matching the filter (one value per selected player per game). The zero
+// value means Me. Set fields combine (AND):
+//   - Me: players whose name matches a configured player name (is_me).
+//   - Name: players with that name (clan tags and case ignored).
+//   - Race: players of that race ("Zerg" or its initial "Z"), e.g. every
+//     Zerg player of the reference games.
 type PlayerSelector struct {
 	Me   bool
 	Name string
 	Race string
 }
 
-// MetricQuery asks for one metric across the games matching Filter.
+// MetricQuery asks for one metric (one of MetricNames, with its Param)
+// across the games matching Filter, failed parses excluded.
 type MetricQuery struct {
 	Metric  string
 	Param   string
@@ -86,7 +93,12 @@ type MetricQuery struct {
 	Filter  GameFilter
 }
 
-// MetricValue is one metric value for one player in one game.
+// MetricValue is one metric value for one player in one game. Matchup and
+// Result are from that player's perspective (Matchup is their race initial,
+// 'v', and the race initial of the lowest player_id on another team). Value
+// is NaN when the player lacks the data (milestone never reached, no
+// snapshot at that minute, game shorter than the minute, Tie/Unknown result
+// for win_rate).
 type MetricValue struct {
 	GameID               string
 	PlayedAt             time.Time
@@ -134,8 +146,13 @@ type GameIndex interface {
 	// configured names at the start of each index run, before any Upsert.
 	RecomputeMine(ctx context.Context, mine []string) error
 	Find(ctx context.Context, f GameFilter) ([]GameRecord, int, error)
+	// MetricValues returns the metric for every selected player of every
+	// game matching m.Filter (Limit/Offset ignored), in m.Filter.Order, NaN
+	// values included. Unknown metric or bad param → error.
 	MetricValues(ctx context.Context, m MetricQuery) ([]MetricValue, error)
 	Schema() SchemaDoc
+	// Query runs one read-only SELECT/WITH statement over the documented
+	// schema, capped in rows and time; anything else is rejected.
 	Query(ctx context.Context, sql string) (QueryResult, error)
 }
 

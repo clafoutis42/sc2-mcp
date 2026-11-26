@@ -555,13 +555,3 @@ func TestSchema_ExamplesRun(t *testing.T) {
 		rows.Close()
 	}
 }
-
-func TestTask11Stubs(t *testing.T) {
-	idx, _ := open(t)
-	if _, err := idx.MetricValues(context.Background(), usecase.MetricQuery{}); err == nil {
-		t.Error("MetricValues: want not-implemented error")
-	}
-	if _, err := idx.Query(context.Background(), "SELECT 1"); err == nil {
-		t.Error("Query: want not-implemented error")
-	}
-}
