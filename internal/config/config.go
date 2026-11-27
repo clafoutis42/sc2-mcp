@@ -20,15 +20,33 @@ type Config struct {
 	DBPath                                 string
 }
 
-// Load resolves the configuration from args (flags) and getenv (environment);
-// a flag wins over its environment variable.
-func Load(args []string, getenv func(string) string) (Config, error) {
+type flagValues struct{ replay, ref, names, db *string }
+
+func newFlagSet(getenv func(string) string) (*flag.FlagSet, flagValues) {
 	fs := flag.NewFlagSet("sc2mcp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	replay := fs.String("replay-dirs", getenv("SC2MCP_REPLAY_DIRS"), "replay folders, separated by the OS path-list separator")
-	ref := fs.String("reference-dirs", getenv("SC2MCP_REFERENCE_DIRS"), "reference (pro) replay folders, separated by the OS path-list separator")
-	names := fs.String("player-names", getenv("SC2MCP_PLAYER_NAMES"), "your player names, comma-separated")
-	db := fs.String("db", getenv("SC2MCP_DB"), "index database path")
+	return fs, flagValues{
+		replay: fs.String("replay-dirs", getenv("SC2MCP_REPLAY_DIRS"), "replay folders, separated by the OS path-list separator (env SC2MCP_REPLAY_DIRS)"),
+		ref:    fs.String("reference-dirs", getenv("SC2MCP_REFERENCE_DIRS"), "reference (pro) replay folders, separated by the OS path-list separator (env SC2MCP_REFERENCE_DIRS)"),
+		names:  fs.String("player-names", getenv("SC2MCP_PLAYER_NAMES"), "your player names, comma-separated (env SC2MCP_PLAYER_NAMES)"),
+		db:     fs.String("db", getenv("SC2MCP_DB"), "index database path (env SC2MCP_DB)"),
+	}
+}
+
+// Usage writes the command-line usage to w.
+func Usage(w io.Writer) {
+	fs, _ := newFlagSet(func(string) string { return "" })
+	fmt.Fprintln(w, "Usage: sc2mcp [flags]  (MCP server over stdio; flags override environment)")
+	fs.SetOutput(w)
+	fs.PrintDefaults()
+}
+
+// Load resolves the configuration from args (flags) and getenv (environment);
+// a flag wins over its environment variable. For -h/-help it returns an
+// error wrapping flag.ErrHelp (print Usage and exit 0).
+func Load(args []string, getenv func(string) string) (Config, error) {
+	fs, v := newFlagSet(getenv)
+	replay, ref, names, db := v.replay, v.ref, v.names, v.db
 	if err := fs.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("parse flags: %w", err)
 	}

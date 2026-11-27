@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -21,21 +23,32 @@ import (
 
 const version = "0.1.0"
 
-func main() {
+func main() { os.Exit(realMain(os.Args[1:], os.Stderr)) }
+
+// realMain runs the server and returns the exit code: 0 on success and for
+// -h/-help (usage on stderr), 2 for bad flags, 1 for other failures.
+func realMain(args []string, stderr io.Writer) int {
 	// stdout is the MCP channel: log to stderr only.
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	log := slog.New(slog.NewTextHandler(stderr, nil))
 	slog.SetDefault(log)
-	if err := run(log); err != nil {
-		log.Error("sc2mcp failed", "err", err)
-		os.Exit(1)
+	cfg, err := config.Load(args, os.Getenv)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		config.Usage(stderr)
+		return 0
+	case err != nil:
+		log.Error("sc2mcp: bad arguments", "err", err)
+		config.Usage(stderr)
+		return 2
 	}
+	if err := run(cfg, log); err != nil {
+		log.Error("sc2mcp failed", "err", err)
+		return 1
+	}
+	return 0
 }
 
-func run(log *slog.Logger) error {
-	cfg, err := config.Load(os.Args[1:], os.Getenv)
-	if err != nil {
-		return err
-	}
+func run(cfg config.Config, log *slog.Logger) error {
 	if len(cfg.PlayerNames) == 0 {
 		log.Warn("no player names configured (SC2MCP_PLAYER_NAMES / -player-names): `me` will not resolve")
 	}

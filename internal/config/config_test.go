@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -59,5 +62,20 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 	if len(c.ReferenceDirs) != 0 || len(c.PlayerNames) != 0 {
 		t.Errorf("unexpected non-empty defaults: %+v", c)
+	}
+}
+
+func TestLoad_HelpReturnsErrHelp(t *testing.T) {
+	for _, a := range []string{"-h", "-help", "--help"} {
+		if _, err := Load([]string{a}, env(nil)); !errors.Is(err, flag.ErrHelp) {
+			t.Errorf("Load(%s) err = %v, want flag.ErrHelp", a, err)
+		}
+	}
+	var b bytes.Buffer
+	Usage(&b)
+	for _, f := range []string{"-replay-dirs", "-reference-dirs", "-player-names", "-db", "SC2MCP_PLAYER_NAMES"} {
+		if !bytes.Contains(b.Bytes(), []byte(f)) {
+			t.Errorf("usage lacks %s:\n%s", f, b.String())
+		}
 	}
 }

@@ -52,3 +52,20 @@ func TestServe_ClientDisconnectStopsIndexerCleanly(t *testing.T) {
 		t.Fatalf("unexpected error logs:\n%s", out)
 	}
 }
+
+// -h / -help print usage to stderr and exit 0, without serving.
+func TestRealMain_HelpExitsZero(t *testing.T) {
+	for _, a := range []string{"-h", "-help"} {
+		var stderr bytes.Buffer
+		if code := realMain([]string{a}, &stderr); code != 0 {
+			t.Errorf("%s: exit %d, want 0", a, code)
+		}
+		if !strings.Contains(stderr.String(), "-player-names") {
+			t.Errorf("%s: usage not printed to stderr:\n%s", a, stderr.String())
+		}
+	}
+	var stderr bytes.Buffer
+	if code := realMain([]string{"-nope"}, &stderr); code != 2 {
+		t.Errorf("bad flag: exit %d, want 2", code)
+	}
+}
