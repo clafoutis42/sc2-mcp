@@ -101,7 +101,8 @@ func (s *Source) Hash(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }
 
-// expand resolves "~" and globs into existing absolute directories.
+// expand resolves "~", globs and symlinks into existing absolute
+// directories (listed paths are therefore under the resolved roots).
 func (s *Source) expand(patterns []string) []string {
 	var dirs []string
 	for _, pat := range patterns {
@@ -115,6 +116,12 @@ func (s *Source) expand(patterns []string) []string {
 			abs, err := filepath.Abs(m)
 			if err != nil {
 				continue
+			}
+			// Resolve symlinks: WalkDir does not descend into a symlinked
+			// root, and reference roots must compare with replay roots
+			// (and listed paths) in one spelling.
+			if r, err := filepath.EvalSymlinks(abs); err == nil {
+				abs = r
 			}
 			if info, err := os.Stat(abs); err != nil || !info.IsDir() {
 				s.log.Warn("replay directory not found, skipping", "dir", abs)

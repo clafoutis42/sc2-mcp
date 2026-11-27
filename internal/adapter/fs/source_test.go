@@ -167,3 +167,40 @@ func TestListDir_OneDirWithFlag(t *testing.T) {
 		t.Fatalf("got %+v", files)
 	}
 }
+
+// A symlinked replay or reference dir is followed, and reference flags are
+// compared on resolved paths whichever spelling each root uses.
+func TestList_SymlinkedDirs(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	write(t, filepath.Join(real, "mine.SC2Replay"), "a")
+	write(t, filepath.Join(real, "pros", "pro.SC2Replay"), "b")
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlinks unsupported:", err)
+	}
+	for _, tc := range []struct{ name, replay, ref string }{
+		{"replay via link, ref real", link, filepath.Join(real, "pros")},
+		{"replay real, ref via link", real, filepath.Join(link, "pros")},
+		{"both via link", link, filepath.Join(link, "pros")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files, err := fs.NewSource([]string{tc.replay}, []string{tc.ref}, quiet()).List()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 2 {
+				t.Fatalf("got %v, want 2 files", paths(files))
+			}
+			for _, f := range files {
+				if want := filepath.Base(f.Path) == "pro.SC2Replay"; f.IsReference != want {
+					t.Errorf("%s: IsReference = %v, want %v", f.Path, f.IsReference, want)
+				}
+			}
+		})
+	}
+	files, err := fs.NewSource(nil, nil, quiet()).ListDir(link, true)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("ListDir(link) = %v, %v", paths(files), err)
+	}
+}
