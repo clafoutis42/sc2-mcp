@@ -216,3 +216,32 @@ func TestQuery_PathWithSpecialChars(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Oversized values never come back whole: a cell beyond SQLITE_LIMIT_LENGTH
+// fails, and rows stop (truncated) once the response reaches its size cap.
+func TestQuery_SizeLimits(t *testing.T) {
+	idx, _ := queryFixture(t)
+	res, err := idx.Query(context.Background(), "SELECT hex(randomblob(2000000))")
+	if err == nil {
+		size := 0
+		for _, r := range res.Rows {
+			for _, v := range r {
+				if s, ok := v.(string); ok {
+					size += len(s)
+				}
+			}
+		}
+		if size > 1_000_000 || !res.Truncated {
+			t.Fatalf("4 MB cell: got %d bytes, truncated=%v; want an error or truncated", size, res.Truncated)
+		}
+	}
+	// 100 rows of 10 KB: ~1 MB total, cut near 200 KB.
+	res = query(t, idx, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 100) SELECT i, hex(randomblob(5000)) FROM n")
+	size := 0
+	for _, r := range res.Rows {
+		size += len(r[1].(string))
+	}
+	if !res.Truncated || size > 200_000 || len(res.Rows) < 10 {
+		t.Fatalf("got %d rows, %d bytes, truncated=%v; want truncated near 200 KB", len(res.Rows), size, res.Truncated)
+	}
+}

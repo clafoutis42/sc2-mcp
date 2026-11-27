@@ -14,7 +14,7 @@ import (
 )
 
 const schemaContract = `The schema is a versioned contract (schema_version); access is read-only: ` +
-	`one SELECT or WITH statement, at most 500 rows (truncated:true beyond), 10s timeout.`
+	`one SELECT or WITH statement, at most 500 rows and ~200 KB of values (truncated:true beyond; no single value over 1 MB), 10s timeout.`
 
 func (t *tools) addHistoryTools(s *sdk.Server) {
 	addTool(s, "index_replays", `(Re)index replays incrementally (new or changed files only; vanished files are removed `+
@@ -347,7 +347,7 @@ type queryOut struct {
 	Columns   []string `json:"columns"`
 	Rows      [][]any  `json:"rows"`
 	RowCount  int      `json:"row_count"`
-	Truncated bool     `json:"truncated" jsonschema:"the result had more than 500 rows; only the first 500 are returned"`
+	Truncated bool     `json:"truncated" jsonschema:"the result had more rows than returned (500-row or ~200 KB cap); narrow the query"`
 }
 
 func (t *tools) query(ctx context.Context, in queryIn) (queryOut, error) {

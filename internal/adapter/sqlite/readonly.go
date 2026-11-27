@@ -19,6 +19,12 @@ import (
 const (
 	queryTimeout = 10 * time.Second
 	maxQueryRows = 500
+	// maxValueBytes is SQLITE_LIMIT_LENGTH on the read-only pool: no string
+	// or blob (hence no result cell) can exceed it.
+	maxValueBytes = 1_000_000
+	// maxQueryBytes caps a result's approximate serialized size: rows stop
+	// (Truncated) before the one that would exceed it.
+	maxQueryBytes = 200_000
 )
 
 // The read-only pool is guarded in layers, each holding on its own:
@@ -34,6 +40,8 @@ const (
 //     transactions are denied.
 //   - SQLITE_LIMIT_ATTACHED = 0 (set by roConn before each use): ATTACH
 //     fails, so no other file can be created or written.
+//   - SQLITE_LIMIT_LENGTH = maxValueBytes (also set by roConn): no value
+//     can grow beyond 1 MB, so a query cannot build a huge cell.
 //
 // checkReadOnly adds a lexical check in front of all of these.
 
@@ -106,14 +114,24 @@ func limitAttached(conn *sql.Conn) error {
 	return err
 }
 
-// roConn returns a read-only pool connection with ATTACH forbidden. The
-// caller closes it.
+// limitLength caps any string or blob on conn at maxValueBytes.
+func limitLength(conn *sql.Conn) error {
+	_, err := msqlite.Limit(conn, sqlite3.SQLITE_LIMIT_LENGTH, maxValueBytes)
+	return err
+}
+
+// roConn returns a read-only pool connection with ATTACH forbidden and
+// values capped at maxValueBytes. The caller closes it.
 func (x *Index) roConn(ctx context.Context) (*sql.Conn, error) {
 	conn, err := x.ro.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := limitAttached(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := limitLength(conn); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -131,7 +149,8 @@ func fileURI(path, query string) (string, error) {
 }
 
 // Query runs one read-only statement on the read-only pool, with a 10 s
-// timeout, returning at most 500 rows (Truncated when there were more).
+// timeout, returning at most 500 rows and about 200 KB of values
+// (Truncated when there were more); no value exceeds 1 MB (error).
 // BLOBs are returned as strings. The statement must pass checkReadOnly.
 func (x *Index) Query(ctx context.Context, q string) (usecase.QueryResult, error) {
 	if err := checkReadOnly(q); err != nil {
@@ -154,6 +173,7 @@ func (x *Index) Query(ctx context.Context, q string) (usecase.QueryResult, error
 		return usecase.QueryResult{}, err
 	}
 	res := usecase.QueryResult{Columns: cols, Rows: [][]any{}}
+	size := 0
 	for rows.Next() {
 		if len(res.Rows) == maxQueryRows {
 			res.Truncated = true
@@ -167,11 +187,22 @@ func (x *Index) Query(ctx context.Context, q string) (usecase.QueryResult, error
 		if err := rows.Scan(ptrs...); err != nil {
 			return usecase.QueryResult{}, err
 		}
+		rowSize := 0
 		for i, v := range vals {
 			if b, ok := v.([]byte); ok {
 				vals[i] = string(b)
 			}
+			if s, ok := vals[i].(string); ok {
+				rowSize += len(s) + 2
+			} else {
+				rowSize += 16 // number, bool or null, generously
+			}
 		}
+		if size+rowSize > maxQueryBytes {
+			res.Truncated = true
+			break
+		}
+		size += rowSize
 		res.Rows = append(res.Rows, vals)
 	}
 	if err := rows.Err(); err != nil {
