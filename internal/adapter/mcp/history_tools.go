@@ -37,6 +37,7 @@ func (t *tools) addHistoryTools(s *sdk.Server) {
 		`(blocked seconds before that minute), engagement_losses [minute] (minerals+gas lost in fights starting before it). `+
 		`Player-games without a value are counted in missing and excluded from summaries: e.g. a milestone never reached, `+
 		`a Tie, and games shorter than the minute for every minute-param metric. `+
+		`Filters matchup, result and opponent_* are judged from each selected player (whichever slot they are in). `+
 		`Players: default "me"; or a name, and/or a race (e.g. race "Zerg" with player "any" = every Zerg player, useful for reference games).`, t.historyStats)
 	addTool(s, "describe_index_schema", `Tables, columns (with meanings and units), and example queries of the game index, `+
 		`for query_index. `+schemaContract, t.describeSchema)
@@ -118,10 +119,10 @@ func (t *tools) indexStatus(ctx context.Context, _ indexStatusIn) (indexStatusOu
 type filterArgs struct {
 	IsMine       *bool   `json:"is_mine,omitempty" jsonschema:"true: only games one of my configured players played; false: only others'"`
 	IsReference  *bool   `json:"is_reference,omitempty" jsonschema:"true: only games from the reference (pro) folders"`
-	Matchup      string  `json:"matchup,omitempty" jsonschema:"e.g. PvZ (race initials T/P/Z/R), from my perspective in my games"`
+	Matchup      string  `json:"matchup,omitempty" jsonschema:"e.g. PvZ (race initials T/P/Z/R), from my perspective in my games (history_stats: from each selected player)"`
 	Mode         string  `json:"mode,omitempty" jsonschema:"1v1, 2v2, 3v3, 4v4, FFA, vsAI, arcade or other"`
 	Map          string  `json:"map,omitempty" jsonschema:"map name substring, case-insensitive"`
-	Result       string  `json:"result,omitempty" jsonschema:"Win, Loss, Tie: my result in my games"`
+	Result       string  `json:"result,omitempty" jsonschema:"Win, Loss, Tie: my result in my games (history_stats: the selected player's result)"`
 	OpponentName string  `json:"opponent_name,omitempty" jsonschema:"opponent's full name (clan tag and case ignored; no partial match)"`
 	OpponentRace string  `json:"opponent_race,omitempty" jsonschema:"Terran, Protoss, Zerg, Random or an initial"`
 	From         string  `json:"from,omitempty" jsonschema:"played on or after this date: YYYY-MM-DD (UTC) or RFC 3339"`

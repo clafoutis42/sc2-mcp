@@ -85,7 +85,9 @@ type PlayerSelector struct {
 }
 
 // MetricQuery asks for one metric (one of MetricNames, with its Param)
-// across the games matching Filter, failed parses excluded.
+// across the games matching Filter, failed parses excluded. Filter's
+// Matchup, Result and opponent conditions are judged from each selected
+// player (not from the game's perspective player as in Find).
 type MetricQuery struct {
 	Metric  string
 	Param   string

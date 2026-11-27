@@ -258,3 +258,39 @@ func TestMetric_UnknownMetricAndBadParams(t *testing.T) {
 		}
 	}
 }
+
+// TestMetric_FiltersFromSelectedPlayer: matchup, result and opponent filters
+// are judged from the selected player, whichever slot that player is in.
+func TestMetric_FiltersFromSelectedPlayer(t *testing.T) {
+	idx, _ := open(t)
+	ctx := context.Background()
+	// x1: Zerg in slot 1 (Loss), Protoss in slot 2 (Win).
+	x1 := game("x1", day(1), "Serral", domain.RaceZerg, "Stats", domain.RaceProtoss)
+	x1.IsReference = true
+	x1.Replay.Players[0].Result, x1.Replay.Players[1].Result = domain.ResultLoss, domain.ResultWin
+	// x2: Protoss in slot 1 (Loss), Zerg in slot 2 (Win).
+	x2 := game("x2", day(2), "Stats", domain.RaceProtoss, "Dark", domain.RaceZerg)
+	x2.IsReference = true
+	x2.Replay.Players[0].Result, x2.Replay.Players[1].Result = domain.ResultLoss, domain.ResultWin
+	for _, g := range []usecase.GameRecord{x1, x2} {
+		if err := idx.Upsert(ctx, g, nil, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	protoss := usecase.PlayerSelector{Race: "Protoss"}
+	both := map[string]float64{"x1/Stats": 180, "x2/Stats": 150}
+	eqVals(t, "P PvZ", metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: protoss, Filter: usecase.GameFilter{Matchup: "PvZ"}}), both)
+	eqVals(t, "P ZvP", metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: protoss, Filter: usecase.GameFilter{Matchup: "ZvP"}}), map[string]float64{})
+	eqVals(t, "P opp Zerg", metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: protoss, Filter: usecase.GameFilter{OpponentRace: "Z"}}), both)
+	eqVals(t, "P opp Dark", metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: protoss, Filter: usecase.GameFilter{OpponentName: "Dark"}}),
+		map[string]float64{"x2/Stats": 150})
+	win := metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: protoss, Filter: usecase.GameFilter{Result: "Win"}})
+	eqVals(t, "P win", win, map[string]float64{"x1/Stats": 180})
+	if win[0].Result != "Win" || win[0].Matchup != "PvZ" {
+		t.Fatalf("value fields: %+v", win[0])
+	}
+	eqVals(t, "P loss", metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: protoss, Filter: usecase.GameFilter{Result: "Loss"}}),
+		map[string]float64{"x2/Stats": 150})
+	eqVals(t, "Z win", metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: usecase.PlayerSelector{Race: "Z"}, Filter: usecase.GameFilter{Result: "Win", Matchup: "ZvP"}}),
+		map[string]float64{"x2/Dark": 180})
+}

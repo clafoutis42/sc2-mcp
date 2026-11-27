@@ -471,8 +471,11 @@ const perspectiveJoin = `LEFT JOIN players me ON me.game_id = g.id AND me.player
 		(SELECT MIN(p.player_id) FROM players p WHERE p.game_id = g.id))`
 
 // gameFilter translates f (except Limit and Offset) into an ORDER BY clause
-// and WHERE conditions with their args, over "games g" + perspectiveJoin.
-func gameFilter(f usecase.GameFilter) (order string, conds []string, args []any, err error) {
+// and WHERE conditions with their args, over "games g" and a joined players
+// row aliased pov: the player the Matchup, Result and opponent filters are
+// judged from (opponents are players on another team than pov). Find passes
+// "me" (perspectiveJoin); MetricValues passes its selected player "sp".
+func gameFilter(f usecase.GameFilter, pov string) (order string, conds []string, args []any, err error) {
 	order, ok := orders[f.Order]
 	if !ok {
 		return "", nil, nil, fmt.Errorf("unknown order %q (want date_desc, date_asc, duration_desc or duration_asc)", f.Order)
@@ -481,7 +484,7 @@ func gameFilter(f usecase.GameFilter) (order string, conds []string, args []any,
 		conds = append(conds, cond)
 		args = append(args, a...)
 	}
-	const opponent = `EXISTS (SELECT 1 FROM players o WHERE o.game_id = g.id AND o.team <> me.team AND `
+	opponent := `EXISTS (SELECT 1 FROM players o WHERE o.game_id = g.id AND o.team <> ` + pov + `.team AND `
 	if f.IsMine != nil {
 		add(`g.is_mine = ?`, b2i(*f.IsMine))
 	}
@@ -493,7 +496,7 @@ func gameFilter(f usecase.GameFilter) (order string, conds []string, args []any,
 		if m == nil {
 			return "", nil, nil, fmt.Errorf("bad matchup %q (want e.g. PvZ: race initials T/P/Z/R)", f.Matchup)
 		}
-		add(`substr(me.race, 1, 1) = ?`, m[1])
+		add(`substr(`+pov+`.race, 1, 1) = ?`, m[1])
 		add(opponent+`substr(o.race, 1, 1) = ?)`, m[2])
 	}
 	if f.Mode != "" {
@@ -503,7 +506,7 @@ func gameFilter(f usecase.GameFilter) (order string, conds []string, args []any,
 		add(`instr(lower(g.map), lower(?)) > 0`, f.Map)
 	}
 	if f.Result != "" {
-		add(`lower(me.result) = lower(?)`, f.Result)
+		add(`lower(`+pov+`.result) = lower(?)`, f.Result)
 	}
 	if f.OpponentName != "" {
 		add(opponent+`o.name_norm = ?)`, domain.NormalizeName(f.OpponentName))
@@ -537,7 +540,7 @@ func gameFilter(f usecase.GameFilter) (order string, conds []string, args []any,
 // team. Map matches case-insensitively as a substring; OpponentName matches
 // a normalized name exactly. Limit <= 0 means no limit.
 func (x *Index) Find(ctx context.Context, f usecase.GameFilter) ([]usecase.GameRecord, int, error) {
-	order, conds, args, err := gameFilter(f)
+	order, conds, args, err := gameFilter(f, "me")
 	if err != nil {
 		return nil, 0, err
 	}

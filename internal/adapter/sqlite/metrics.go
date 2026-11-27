@@ -15,7 +15,9 @@ import (
 
 // MetricValues returns m.Metric for every player selected by m.Players in
 // every parsed game matching m.Filter (Limit and Offset ignored), ordered by
-// m.Filter.Order then player_id. Value is NaN when the player lacks the
+// m.Filter.Order then player_id. The filter's matchup, result and opponent
+// conditions are judged from each selected player (not the game's
+// perspective player), consistent with the values' Matchup and Result. Value is NaN when the player lacks the
 // data. Minute metrics (…_at, supply_blocked_seconds, engagement_losses)
 // are missing for games shorter than the minute.
 func (x *Index) MetricValues(ctx context.Context, m usecase.MetricQuery) ([]usecase.MetricValue, error) {
@@ -23,7 +25,9 @@ func (x *Index) MetricValues(ctx context.Context, m usecase.MetricQuery) ([]usec
 	if err != nil {
 		return nil, err
 	}
-	order, conds, fargs, err := gameFilter(m.Filter)
+	// Matchup, Result and opponent filters are judged from the selected
+	// player sp, the player each value belongs to.
+	order, conds, fargs, err := gameFilter(m.Filter, "sp")
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +53,7 @@ func (x *Index) MetricValues(ctx context.Context, m usecase.MetricQuery) ([]usec
 	q := `SELECT g.id, g.played_at, g.map, sp.name, sp.race, sp.result,
 		COALESCE((SELECT o.race FROM players o WHERE o.game_id = g.id AND o.team <> sp.team ORDER BY o.player_id LIMIT 1), ''),
 		` + expr + `
-		FROM games g ` + perspectiveJoin + `
+		FROM games g
 		JOIN players sp ON sp.game_id = g.id
 		WHERE ` + strings.Join(conds, ` AND `) + `
 		ORDER BY ` + order + `, sp.player_id`
