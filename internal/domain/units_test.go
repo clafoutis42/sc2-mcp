@@ -207,3 +207,27 @@ func TestUnitTracker_TagRecycle(t *testing.T) {
 		t.Fatalf("AliveAt(700) = %v", got)
 	}
 }
+
+func TestIsCosmeticUpgrade(t *testing.T) {
+	for _, n := range []string{"SprayProtoss", "SprayZerg", "SprayTerran", "RewardDanceStalker", "GameHeartActive"} {
+		if !IsCosmeticUpgrade(n) {
+			t.Errorf("%s: want cosmetic", n)
+		}
+	}
+	for _, n := range []string{"WarpGateResearch", "Charge", "zerglingmovementspeed", "Stimpack"} {
+		if IsCosmeticUpgrade(n) {
+			t.Errorf("%s: want not cosmetic", n)
+		}
+	}
+}
+
+func TestUnitData_DisruptorSupplyAndNewUpgrades(t *testing.T) {
+	if u, _ := LookupUnit("Disruptor"); u.Supply != 3 {
+		t.Errorf("Disruptor supply = %v, want 3", u.Supply)
+	}
+	for _, n := range []string{"Frenzy", "CycloneLockOnDamageUpgrade"} {
+		if _, ok := UpgradeResearchSeconds(n); !ok {
+			t.Errorf("%s: no research time", n)
+		}
+	}
+}

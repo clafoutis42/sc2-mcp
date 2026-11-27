@@ -1,6 +1,7 @@
 package s2prot
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -86,4 +87,96 @@ func TestEngagementsAndSignals_RealReplays(t *testing.T) {
 			t.Logf("%s: %d engagements, signals %v", r.Duration.Clock(), len(eng), counts)
 		})
 	}
+}
+
+// Every non-cosmetic upgrade completed in testdata has a research time, so
+// build orders date it.
+func TestUpgradeResearchTimes_RealReplays(t *testing.T) {
+	p := NewParser()
+	missing := map[string]bool{}
+	for _, f := range testReplays(t) {
+		r, err := p.Parse(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range r.Events {
+			if u, ok := e.(domain.UpgradeDone); ok && !domain.IsCosmeticUpgrade(u.Name) {
+				if _, ok := domain.UpgradeResearchSeconds(u.Name); !ok {
+					missing[u.Name] = true
+				}
+			}
+		}
+	}
+	if len(missing) > 0 {
+		t.Errorf("upgrades without research time: %v", missing)
+	}
+}
+
+// Warp-ins (UnitInit + UnitDone of a gateway unit) appear in the build
+// order at their warp start: never before WarpGate research could have
+// started, and within warp duration (16s, the slow warp) of their arrival.
+func TestBuildOrder_WarpIns_RealReplays(t *testing.T) {
+	warpable := map[string]bool{"Zealot": true, "Stalker": true, "Sentry": true, "Adept": true, "HighTemplar": true, "DarkTemplar": true}
+	wgSecs, _ := domain.UpgradeResearchSeconds("WarpGateResearch")
+	p := NewParser()
+	seen := 0
+	for _, f := range testReplays(t) {
+		t.Run(filepath.Base(f), func(t *testing.T) {
+			r, err := p.Parse(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr := domain.NewUnitTracker(r.Events)
+			for _, pl := range r.Players {
+				if pl.Race != domain.RaceProtoss {
+					continue
+				}
+				var wgDone domain.Loop
+				inits := map[int64]domain.UnitInit{}
+				type warp struct {
+					name        string
+					start, done domain.Loop
+				}
+				var warps []warp
+				for _, e := range r.Events {
+					switch e := e.(type) {
+					case domain.UpgradeDone:
+						if e.Player == pl.ID && e.Name == "WarpGateResearch" {
+							wgDone = e.Loop
+						}
+					case domain.UnitInit:
+						if e.Player == pl.ID && warpable[e.Type] {
+							inits[e.Tag] = e
+						}
+					case domain.UnitDone:
+						if in, ok := inits[e.Tag]; ok {
+							warps = append(warps, warp{in.Type, in.Loop, e.Loop})
+						}
+					}
+				}
+				steps := map[string]int{} // name@loop -> count
+				for _, s := range domain.BuildOrder(r, tr, domain.BuildOrderOpts{Player: pl.ID, IncludeUnits: true}) {
+					if s.Kind == "unit" && warpable[s.Name] {
+						steps[fmt.Sprintf("%s@%d", s.Name, s.Loop)]++
+					}
+				}
+				for _, w := range warps {
+					seen++
+					k := fmt.Sprintf("%s@%d", w.name, w.start)
+					if steps[k] == 0 {
+						t.Fatalf("player %d: warp-in %s (start %s, done %s) has no build step at its start",
+							pl.ID, w.name, w.start.Clock(), w.done.Clock())
+					}
+					steps[k]--
+					if lo := w.done - domain.LoopFromSeconds(16) - domain.LoopFromSeconds(1); w.start < lo || w.start > w.done {
+						t.Errorf("player %d: warp-in %s step %s not within [done-17s, done=%s]", pl.ID, w.name, w.start.Clock(), w.done.Clock())
+					}
+					if wgDone > 0 && w.start < wgDone-domain.LoopFromSeconds(wgSecs) {
+						t.Errorf("player %d: warp-in %s at %s precedes WarpGate research start", pl.ID, w.name, w.start.Clock())
+					}
+				}
+			}
+		})
+	}
+	t.Logf("%d warp-ins checked", seen)
 }

@@ -60,8 +60,8 @@ func (t *tools) addGameTools(s *sdk.Server) {
 		`analysis_available is false for arcade/custom games: then only this overview works.`, t.overview)
 	addTool(s, "get_build_order", `Build order per player: structures, morphs, upgrades (and units with include_units), `+
 		`in order, with time and supply. Workers are excluded and summarised per player (count built after the start, `+
-		`times the worker count reached 22/44/66). Times flagged approx:true are approximate: units are shown at their `+
-		`queue time = birth time minus build time (warp-ins, chrono boost and queues make this inexact) and upgrades at `+
+		`times the worker count reached 22/44/66). Times flagged approx:true are approximate: trained units are shown at their `+
+		`queue time = birth time minus build time (chrono boost and queues make this inexact; warp-ins are exact, at warp start) and upgrades at `+
 		`research start = completion minus research time; upgrades still researching at the end are not listed. `+
 		`Structures are at placement time (exact). Steps are paged (limit default 50, max 500, offset; total/truncated), `+
 		`player by player; pass player to get one player's build.`, t.buildOrder)
@@ -296,7 +296,7 @@ func (t *tools) stateAt(ctx context.Context, in stateIn) (stateOut, error) {
 		})
 	}
 	for _, e := range gs.Recent {
-		if e.Kind == "upgrade_done" && cosmeticUpgrade(strings.TrimSuffix(e.Text, " finished")) {
+		if e.Kind == "upgrade_done" && domain.IsCosmeticUpgrade(strings.TrimSuffix(e.Text, " finished")) {
 			continue
 		}
 		out.Recent = append(out.Recent, notable{Time: timeOf(e.Loop), Player: r.ptr(e.Player), Kind: e.Kind, Text: e.Text})
@@ -496,7 +496,7 @@ func (t *tools) events(ctx context.Context, in eventsIn) (eventsOut, error) {
 		return eventsOut{}, err
 	}
 	rows := slices.DeleteFunc(evs, func(e domain.EventRow) bool {
-		return noiseUnit(e.Unit) || e.Kind == "upgrade" && cosmeticUpgrade(e.Detail)
+		return noiseUnit(e.Unit) || e.Kind == "upgrade" && domain.IsCosmeticUpgrade(e.Detail)
 	})
 	var all []eventOut
 	for _, e := range rows {

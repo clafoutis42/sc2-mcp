@@ -145,12 +145,6 @@ func (r roster) list(ids []int) []PlayerRef {
 	return out
 }
 
-// cosmeticUpgrade reports upgrades that are cosmetics, not research
-// (sprays, reward dances, the GameHeart marker).
-func cosmeticUpgrade(name string) bool {
-	return strings.HasPrefix(name, "Spray") || strings.HasPrefix(name, "Reward") || strings.HasPrefix(name, "GameHeart")
-}
-
 // noiseUnit reports unit types that are replay bookkeeping, not gameplay:
 // minimap beacons and larva (whose "death" is a morph).
 func noiseUnit(name string) bool { return strings.HasPrefix(name, "Beacon") || name == "Larva" }
@@ -158,7 +152,7 @@ func noiseUnit(name string) bool { return strings.HasPrefix(name, "Beacon") || n
 func withoutCosmetic(ups []string) []string {
 	out := []string{}
 	for _, u := range ups {
-		if !cosmeticUpgrade(u) {
+		if !domain.IsCosmeticUpgrade(u) {
 			out = append(out, u)
 		}
 	}

@@ -98,7 +98,7 @@ func runEnd(r Replay, stats []PlayerStats, end int) Loop {
 
 func supplyBlocks(r Replay, stats []PlayerStats, player int) []Signal {
 	var out []Signal
-	for _, run := range statRuns(stats, func(s PlayerStats) bool { return s.FoodUsed >= s.FoodMade && s.FoodMade < 200 }) {
+	for _, run := range statRuns(stats, func(s PlayerStats) bool { return s.FoodMade > 0 && s.FoodUsed >= s.FoodMade && s.FoodMade < 200 }) {
 		s := stats[run[0]]
 		end := runEnd(r, stats, run[1])
 		out = append(out, Signal{Kind: SignalSupplyBlocked, Player: player, Start: s.Loop, End: end,

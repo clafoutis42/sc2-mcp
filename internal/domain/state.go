@@ -95,7 +95,7 @@ func StateAt(r Replay, t *UnitTracker, eng []Engagement, at Loop, window Loop) G
 			if e.At() > at {
 				break
 			}
-			if u, ok := e.(UpgradeDone); ok && u.Player == p.ID && !isCosmeticUpgrade(u.Name) {
+			if u, ok := e.(UpgradeDone); ok && u.Player == p.ID && !IsCosmeticUpgrade(u.Name) {
 				ps.UpgradesDone = append(ps.UpgradesDone, u.Name)
 			}
 		}
@@ -130,7 +130,7 @@ func StateAt(r Replay, t *UnitTracker, eng []Engagement, at Loop, window Loop) G
 		}
 	}
 	for _, e := range r.Events {
-		if u, ok := e.(UpgradeDone); ok && in(u.Loop) && !isCosmeticUpgrade(u.Name) {
+		if u, ok := e.(UpgradeDone); ok && in(u.Loop) && !IsCosmeticUpgrade(u.Name) {
 			gs.Recent = append(gs.Recent, NotableEvent{Loop: u.Loop, Player: u.Player, Kind: "upgrade_done", Text: u.Name + " finished"})
 		}
 	}

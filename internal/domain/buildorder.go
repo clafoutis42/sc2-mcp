@@ -46,7 +46,8 @@ func isBuilding(info UnitInfo) bool {
 }
 
 // BuildOrder lists the player's structures (at construction start), units
-// (born minus build time, approximate), upgrades (done minus research time,
+// (trained: born minus build time, approximate; warped in: warp start,
+// exact), upgrades (done minus research time,
 // approximate) and structure/unit morphs, in loop order. Units present at
 // loop 0 are excluded. Zerg larva units appear as a new UnitBorn (the larva
 // tag only changes Larva->Egg->Larva), so they need no special handling.
@@ -80,8 +81,14 @@ func BuildOrder(r Replay, t *UnitTracker, o BuildOrderOpts) []BuildStep {
 			}
 			if info, ok := LookupUnit(e.Type); ok {
 				cur[e.Tag] = info.Name
-				if isBuilding(info) {
+				switch {
+				case isBuilding(info):
 					add(e.Loop, "structure", info.Name, false)
+				case info.Category == CategoryArmy && o.IncludeUnits:
+					// A warp-in (WarpGate or Nexus warp): the tracker
+					// sends UnitInit at the warp start and UnitDone on
+					// arrival, never UnitBorn, so the start is exact.
+					add(e.Loop, "unit", info.Name, false)
 				}
 			}
 		case UnitBorn:
@@ -118,7 +125,7 @@ func BuildOrder(r Replay, t *UnitTracker, o BuildOrderOpts) []BuildStep {
 				add(e.Loop, "morph", info.Name, false)
 			}
 		case UpgradeDone:
-			if e.Player != o.Player {
+			if e.Player != o.Player || IsCosmeticUpgrade(e.Name) {
 				continue
 			}
 			if secs, ok := UpgradeResearchSeconds(e.Name); ok {

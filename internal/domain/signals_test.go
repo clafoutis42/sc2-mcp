@@ -158,3 +158,16 @@ func TestSignals_NoPanicOnEmpty(t *testing.T) {
 		t.Errorf("empty replay: %+v", got)
 	}
 }
+
+// A 0/0 sample (no supply provider yet, e.g. the first loop or a
+// best-effort stream) is not a supply block.
+func TestSignals_SupplyBlockedIgnoresZeroCap(t *testing.T) {
+	ev := []Event{
+		PlayerStats{Loop: 0, Player: 1, FoodUsed: 0, FoodMade: 0},
+		PlayerStats{Loop: secs(10), Player: 1, FoodUsed: 12, FoodMade: 15},
+	}
+	r := Replay{Duration: secs(20), Events: ev, Players: []Player{{ID: 1}}}
+	if got := ofKind(Signals(r, NewUnitTracker(ev), 1, DefaultSignalConfig()), "supply_blocked"); len(got) != 0 {
+		t.Fatalf("supply_blocked = %+v, want none", got)
+	}
+}

@@ -1,6 +1,9 @@
 package domain
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // Category groups units for build orders, timelines and signals.
 type Category string
@@ -48,6 +51,24 @@ func LookupUnit(name string) (UnitInfo, bool) {
 func UpgradeResearchSeconds(name string) (float64, bool) {
 	s, ok := upgradeSeconds[name]
 	return s, ok
+}
+
+// cosmeticUpgradePrefixes name the tracker "upgrades" that are cosmetics,
+// not research: sprays (SprayProtoss/Terran/Zerg), reward dances
+// (RewardDance*) and the GameHeart observer marker (GameHeartActive). These
+// are every cosmetic family seen in a 77-replay corpus (2026, builds
+// 97425-98310).
+var cosmeticUpgradePrefixes = []string{"Spray", "Reward", "GameHeart"}
+
+// IsCosmeticUpgrade reports whether an upgrade name is a cosmetic, not
+// research. Milestones, build orders, game state and every output drop them.
+func IsCosmeticUpgrade(name string) bool {
+	for _, p := range cosmeticUpgradePrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // UnitState is a unit's lifecycle. Born is when it appeared (UnitBorn) or

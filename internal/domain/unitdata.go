@@ -31,7 +31,7 @@ var unitTable = indexUnits(
 	u("WarpPrism", RaceProtoss, CategoryArmy, 250, 0, 2, 36, "RoboticsFacility"),
 	u("Immortal", RaceProtoss, CategoryArmy, 275, 100, 4, 39, "RoboticsFacility"),
 	u("Colossus", RaceProtoss, CategoryArmy, 300, 200, 6, 54, "RoboticsFacility"),
-	u("Disruptor", RaceProtoss, CategoryArmy, 150, 150, 4, 36, "RoboticsFacility"),
+	u("Disruptor", RaceProtoss, CategoryArmy, 150, 150, 3, 36, "RoboticsFacility"),
 	u("Phoenix", RaceProtoss, CategoryArmy, 150, 100, 2, 25, "Stargate"),
 	u("VoidRay", RaceProtoss, CategoryArmy, 250, 150, 4, 37, "Stargate"),
 	u("Oracle", RaceProtoss, CategoryArmy, 150, 150, 3, 37, "Stargate"),
@@ -271,8 +271,11 @@ var upgradeSeconds = map[string]float64{
 	"LiberatorAGRangeUpgrade":            79,
 	"BattlecruiserEnableSpecializations": 100,
 	"HiSecAutoTracking":                  57,
-	"TerranBuildingArmor":                100,
-	"TerranInfantryWeaponsLevel1":        114, "TerranInfantryWeaponsLevel2": 136, "TerranInfantryWeaponsLevel3": 157,
+	// Unverified (not in the reference corpus; best recollection of the
+	// current patch): Cyclone lock-on damage upgrade.
+	"CycloneLockOnDamageUpgrade":  100,
+	"TerranBuildingArmor":         100,
+	"TerranInfantryWeaponsLevel1": 114, "TerranInfantryWeaponsLevel2": 136, "TerranInfantryWeaponsLevel3": 157,
 	"TerranInfantryArmorsLevel1": 114, "TerranInfantryArmorsLevel2": 136, "TerranInfantryArmorsLevel3": 157,
 	"TerranVehicleWeaponsLevel1": 114, "TerranVehicleWeaponsLevel2": 136, "TerranVehicleWeaponsLevel3": 157,
 	"TerranShipWeaponsLevel1": 114, "TerranShipWeaponsLevel2": 136, "TerranShipWeaponsLevel3": 157,
@@ -292,6 +295,9 @@ var upgradeSeconds = map[string]float64{
 	"AnabolicSynthesis":      43,
 	"DiggingClaws":           57,
 	"LurkerRange":            57,
+	// Unverified (not in the reference corpus; best recollection of the
+	// current patch): Hydralisk Frenzy.
+	"Frenzy":                 71,
 	"ZergMeleeWeaponsLevel1": 114, "ZergMeleeWeaponsLevel2": 136, "ZergMeleeWeaponsLevel3": 157,
 	"ZergMissileWeaponsLevel1": 114, "ZergMissileWeaponsLevel2": 136, "ZergMissileWeaponsLevel3": 157,
 	"ZergGroundArmorsLevel1": 114, "ZergGroundArmorsLevel2": 136, "ZergGroundArmorsLevel3": 157,

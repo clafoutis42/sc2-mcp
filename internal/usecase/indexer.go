@@ -16,7 +16,9 @@ import (
 
 // AnalysisVersion is bumped whenever the derived rows change shape or
 // meaning; indexed games with an older version are re-analysed.
-const AnalysisVersion = 1
+// 2: cosmetic upgrades (sprays, GameHeart) dropped from milestones, warp-ins
+// dated, Disruptor supply 3, new research times, 0/0 supply not a block.
+const AnalysisVersion = 2
 
 const maxFailures = 50
 

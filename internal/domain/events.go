@@ -47,8 +47,8 @@ type UnitTypeChange struct {
 	NewType string
 }
 
-// UpgradeDone: a player completed an upgrade (includes cosmetic "Reward*"
-// upgrades granted at loop 0).
+// UpgradeDone: a player completed an upgrade (includes cosmetics granted at
+// loop 0: sprays, reward dances, GameHeart; see IsCosmeticUpgrade).
 type UpgradeDone struct {
 	Loop   Loop
 	Player int

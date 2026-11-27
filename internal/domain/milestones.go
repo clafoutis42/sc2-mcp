@@ -3,7 +3,6 @@ package domain
 import (
 	"fmt"
 	"sort"
-	"strings"
 )
 
 // Milestone is a notable timing for a player. Keys: "townhall_2".."townhall_4"
@@ -18,8 +17,6 @@ type Milestone struct {
 }
 
 var workerMilestones = []int{22, 44, 66}
-
-func isCosmeticUpgrade(name string) bool { return strings.HasPrefix(name, "Reward") }
 
 // Milestones returns every player's milestones ordered by player then loop.
 func Milestones(r Replay, t *UnitTracker) []Milestone {
@@ -78,7 +75,7 @@ func Milestones(r Replay, t *UnitTracker) []Milestone {
 					first(e.NewType, e.Loop)
 				}
 			case UpgradeDone:
-				if e.Player == p.ID && !isCosmeticUpgrade(e.Name) && !upSeen[e.Name] {
+				if e.Player == p.ID && !IsCosmeticUpgrade(e.Name) && !upSeen[e.Name] {
 					upSeen[e.Name] = true
 					add("upgrade:"+e.Name, e.Loop)
 				}

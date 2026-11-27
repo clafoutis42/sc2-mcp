@@ -171,3 +171,41 @@ func TestArmyTimeline_Composition(t *testing.T) {
 		t.Errorf("start: %+v", p)
 	}
 }
+
+// Warp-ins arrive as UnitInit (warp start) + UnitDone (warp end), never as
+// UnitBorn: they are unit steps at the warp start, exact.
+func TestBuildOrder_WarpIns(t *testing.T) {
+	ev := []Event{
+		UnitBorn{Loop: 0, Tag: 1, Type: "Nexus", Player: 1},
+		UnitInit{Loop: secs(60), Tag: 2, Type: "Gateway", Player: 1},
+		UnitBorn{Loop: secs(150), Tag: 3, Type: "Stalker", Player: 1}, // gateway-trained
+		UpgradeDone{Loop: secs(200), Player: 1, Name: "WarpGateResearch"},
+		UnitInit{Loop: secs(210), Tag: 4, Type: "Zealot", Player: 1}, // warp-in
+		UnitDone{Loop: secs(214), Tag: 4},
+		UnitInit{Loop: secs(212), Tag: 5, Type: "Stalker", Player: 2}, // other player
+	}
+	r := Replay{Duration: secs(300), Events: ev, Players: []Player{{ID: 1}, {ID: 2}}}
+	steps := BuildOrder(r, NewUnitTracker(ev), BuildOrderOpts{Player: 1, IncludeUnits: true})
+	want := []BuildStep{
+		{Loop: secs(60), Kind: "structure", Name: "Gateway"},
+		{Loop: secs(120), Kind: "unit", Name: "Stalker", Approximate: true},
+		{Loop: secs(100), Kind: "upgrade", Name: "WarpGateResearch", Approximate: true},
+		{Loop: secs(210), Kind: "unit", Name: "Zealot"},
+	}
+	sortSteps := func(s []BuildStep) {
+		for i := 1; i < len(s); i++ {
+			for j := i; j > 0 && s[j].Loop < s[j-1].Loop; j-- {
+				s[j], s[j-1] = s[j-1], s[j]
+			}
+		}
+	}
+	sortSteps(want)
+	if !reflect.DeepEqual(steps, want) {
+		t.Errorf("steps = %+v\nwant %+v", steps, want)
+	}
+	for _, s := range BuildOrder(r, NewUnitTracker(ev), BuildOrderOpts{Player: 1}) {
+		if s.Kind == "unit" {
+			t.Errorf("unit step without IncludeUnits: %+v", s)
+		}
+	}
+}
