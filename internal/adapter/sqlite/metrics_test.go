@@ -18,8 +18,8 @@ func secs(s float64) domain.Loop { return domain.LoopFromSeconds(s) }
 func day(d int) time.Time { return time.Date(2026, 11, d, 20, 0, 0, 0, time.UTC) }
 
 // metricFixture indexes:
-//   - m1 (mine, Nov 1): ClapYouToss P (1, Win) vs Serral Z (2, Loss), 600 s, rich derived rows.
-//   - m2 (mine, Nov 2): ClapYouToss P (1, Loss) vs Maru T (2, Win), 300 s, no milestones.
+//   - m1 (mine, Nov 1): PlayerOne P (1, Win) vs Serral Z (2, Loss), 600 s, rich derived rows.
+//   - m2 (mine, Nov 2): PlayerOne P (1, Loss) vs Maru T (2, Win), 300 s, no milestones.
 //   - r1 (reference, Nov 3): Serral Z (1, Win) vs Maru T (2, Loss).
 //   - r2 (reference, Nov 4): Reynor Z (1, Win) vs Dark Z (2, Loss).
 //   - bad (failed parse, Nov 5) with players and milestones that must never be read.
@@ -27,7 +27,7 @@ func metricFixture(t *testing.T) *sqlite.Index {
 	t.Helper()
 	idx, _ := open(t)
 	ctx := context.Background()
-	if err := idx.RecomputeMine(ctx, []string{"ClapYouToss"}); err != nil {
+	if err := idx.RecomputeMine(ctx, []string{"PlayerOne"}); err != nil {
 		t.Fatal(err)
 	}
 	up := func(g usecase.GameRecord, ms []domain.Milestone, snaps []domain.Snapshot, sigs []domain.Signal, eng []domain.Engagement) {
@@ -37,7 +37,7 @@ func metricFixture(t *testing.T) *sqlite.Index {
 		}
 	}
 
-	m1 := game("m1", day(1), "<DeVoid>ClapYouToss", domain.RaceProtoss, "Serral", domain.RaceZerg)
+	m1 := game("m1", day(1), "<CLAN>PlayerOne", domain.RaceProtoss, "Serral", domain.RaceZerg)
 	up(m1,
 		[]domain.Milestone{
 			{Player: 1, Key: "townhall_2", Loop: secs(60)}, {Player: 1, Key: "townhall_3", Loop: secs(180)},
@@ -61,7 +61,7 @@ func metricFixture(t *testing.T) *sqlite.Index {
 			{Start: secs(400), End: secs(420), Players: []int{1, 2}, Losses: []domain.Loss{{Player: 1, Minerals: 1000, Gas: 500}}}, // after 6:00
 		})
 
-	m2 := game("m2", day(2), "ClapYouToss", domain.RaceProtoss, "Maru", domain.RaceTerran)
+	m2 := game("m2", day(2), "PlayerOne", domain.RaceProtoss, "Maru", domain.RaceTerran)
 	m2.Replay.Duration = secs(300)
 	m2.Replay.Players[0].Result, m2.Replay.Players[1].Result = domain.ResultLoss, domain.ResultWin
 	m2.Replay.Players[0].APM = 120
@@ -75,7 +75,7 @@ func metricFixture(t *testing.T) *sqlite.Index {
 	r2.IsReference = true
 	up(r2, []domain.Milestone{{Player: 1, Key: "townhall_3", Loop: secs(140)}, {Player: 2, Key: "townhall_3", Loop: secs(150)}}, nil, nil, nil)
 
-	bad := game("bad", day(5), "ClapYouToss", domain.RaceProtoss, "Serral", domain.RaceZerg)
+	bad := game("bad", day(5), "PlayerOne", domain.RaceProtoss, "Serral", domain.RaceZerg)
 	bad.Replay.Status = domain.StatusFailed
 	bad.IsReference = true
 	up(bad, []domain.Milestone{{Player: 1, Key: "townhall_3", Loop: secs(1)}, {Player: 2, Key: "townhall_3", Loop: secs(1)}}, nil, nil, nil)
@@ -118,7 +118,7 @@ func TestMetric_TownhallTime(t *testing.T) {
 	idx := metricFixture(t)
 	vals := metric(t, idx, usecase.MetricQuery{Metric: "townhall_time", Param: "3"})
 	// Me by default; newest first; m2 has no 3rd base (NaN = missing).
-	eqVals(t, "townhall_time 3", vals, map[string]float64{"m2/ClapYouToss": math.NaN(), "m1/<DeVoid>ClapYouToss": 180})
+	eqVals(t, "townhall_time 3", vals, map[string]float64{"m2/PlayerOne": math.NaN(), "m1/<CLAN>PlayerOne": 180})
 	if vals[0].GameID != "m2" || vals[1].GameID != "m1" {
 		t.Fatalf("order: %+v", vals)
 	}
@@ -127,7 +127,7 @@ func TestMetric_TownhallTime(t *testing.T) {
 		t.Fatalf("m1 value fields: %+v", v)
 	}
 	eqVals(t, "townhall_time 2", metric(t, idx, usecase.MetricQuery{Metric: "townhall_time", Param: "2", Players: usecase.PlayerSelector{Me: true}}),
-		map[string]float64{"m2/ClapYouToss": math.NaN(), "m1/<DeVoid>ClapYouToss": 60})
+		map[string]float64{"m2/PlayerOne": math.NaN(), "m1/<CLAN>PlayerOne": 60})
 
 	for _, p := range []string{"", "1", "5", "x"} {
 		if _, err := idx.MetricValues(context.Background(), usecase.MetricQuery{Metric: "townhall_time", Param: p}); err == nil {
@@ -139,7 +139,7 @@ func TestMetric_TownhallTime(t *testing.T) {
 func TestMetric_AllMetrics(t *testing.T) {
 	idx := metricFixture(t)
 	me := func(m1, m2 float64) map[string]float64 {
-		return map[string]float64{"m1/<DeVoid>ClapYouToss": m1, "m2/ClapYouToss": m2}
+		return map[string]float64{"m1/<CLAN>PlayerOne": m1, "m2/PlayerOne": m2}
 	}
 	nan := math.NaN()
 	for _, tc := range []struct {
@@ -211,13 +211,13 @@ func TestMetric_PlayerSelectorName(t *testing.T) {
 func TestMetric_UsesFindFilters(t *testing.T) {
 	idx := metricFixture(t)
 	eqVals(t, "PvZ", metric(t, idx, usecase.MetricQuery{Metric: "apm", Filter: usecase.GameFilter{Matchup: "PvZ"}}),
-		map[string]float64{"m1/<DeVoid>ClapYouToss": 150})
+		map[string]float64{"m1/<CLAN>PlayerOne": 150})
 	eqVals(t, "loss", metric(t, idx, usecase.MetricQuery{Metric: "apm", Filter: usecase.GameFilter{Result: "loss"}}),
-		map[string]float64{"m2/ClapYouToss": 120})
+		map[string]float64{"m2/PlayerOne": 120})
 	eqVals(t, "from", metric(t, idx, usecase.MetricQuery{Metric: "apm", Players: usecase.PlayerSelector{Race: "Z"}, Filter: usecase.GameFilter{From: day(4)}}),
 		map[string]float64{"r2/Reynor": 150, "r2/Dark": 180})
 	eqVals(t, "date_asc", metric(t, idx, usecase.MetricQuery{Metric: "apm", Filter: usecase.GameFilter{Order: "date_asc"}}),
-		map[string]float64{"m1/<DeVoid>ClapYouToss": 150, "m2/ClapYouToss": 120})
+		map[string]float64{"m1/<CLAN>PlayerOne": 150, "m2/PlayerOne": 120})
 	if v := metric(t, idx, usecase.MetricQuery{Metric: "apm", Filter: usecase.GameFilter{Order: "date_asc"}}); v[0].GameID != "m1" {
 		t.Fatalf("date_asc order: %+v", v)
 	}

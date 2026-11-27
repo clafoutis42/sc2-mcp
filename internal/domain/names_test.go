@@ -4,17 +4,17 @@ import "testing"
 
 func TestNormalizeName(t *testing.T) {
 	cases := map[string]string{
-		"&lt;ABC&gt;<sp/>TossOfACliff": "tossofacliff",
-		"[ABC] TossOfACliff":           "tossofacliff",
-		" tossofacliff ":               "tossofacliff",
-		"정윤종":                          "정윤종",
+		"&lt;ABC&gt;<sp/>PlayerTwo": "playertwo",
+		"[ABC] PlayerTwo":           "playertwo",
+		" playertwo ":               "playertwo",
+		"정윤종":                       "정윤종",
 		// Exact format stored by the s2prot parser (clan tag kept, unescaped).
-		"<DeVoid>ClapYouToss": "clapyoutoss",
-		"<VNGRĐ>Insane":       "insane",
-		"<ABC><sp/>Name":      "name",
-		"&lt;ABC&gt;Name":     "name",
-		"ÉLAZER":              "élazer",
-		"":                    "",
+		"<CLAN>PlayerOne": "playerone",
+		"<VNGRĐ>Insane":   "insane",
+		"<ABC><sp/>Name":  "name",
+		"&lt;ABC&gt;Name": "name",
+		"ÉLAZER":          "élazer",
+		"":                "",
 	}
 	for in, want := range cases {
 		if got := NormalizeName(in); got != want {
@@ -24,14 +24,14 @@ func TestNormalizeName(t *testing.T) {
 }
 
 func TestMatchesAny(t *testing.T) {
-	mine := []string{"clafoutoss", "[XYZ] Alt"}
-	if !MatchesAny("<G3STRL>clafoutoss", mine) {
+	mine := []string{"playerthree", "[XYZ] Alt"}
+	if !MatchesAny("<TAG2>playerthree", mine) {
 		t.Error("clan-tagged name should match")
 	}
 	if !MatchesAny("ALT", mine) {
 		t.Error("bracket-tagged configured name should match case-insensitively")
 	}
-	if MatchesAny("clafoutoss2", mine) {
+	if MatchesAny("playerthree2", mine) {
 		t.Error("different name must not match")
 	}
 	if MatchesAny("anyone", nil) {

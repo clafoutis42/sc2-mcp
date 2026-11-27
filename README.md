@@ -21,7 +21,7 @@ Each setting is an environment variable with a command-line flag; the flag wins.
 | Env var | Flag | Meaning |
 |---|---|---|
 | `SC2MCP_REPLAY_DIRS` | `-replay-dirs` | Folders of your replays, separated by `:`. `~` and globs are allowed. Default: `~/Library/Application Support/Blizzard/StarCraft II/Accounts/*/*/Replays/Multiplayer` |
-| `SC2MCP_REFERENCE_DIRS` | `-reference-dirs` | Folders of reference (pro) replays, separated by `:`. Their games are never "mine". Default: none |
+| `SC2MCP_REFERENCE_DIRS` | `-reference-dirs` | Folders of reference (pro) replays, separated by `:`. Their games are flagged `is_reference`. That is independent of `is_mine`: a game is mine when one of my player names played in it, so a game of mine stored in a reference folder is both. Default: none |
 | `SC2MCP_PLAYER_NAMES` | `-player-names` | Your player names, comma-separated (clan tags and case are ignored). They define "me" and `is_mine`. Without them `me` does not resolve |
 | `SC2MCP_DB` | `-db` | Index database path. Default: `<user config dir>/sc2mcp/index.db` |
 

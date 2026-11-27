@@ -127,7 +127,7 @@ func TestUpsertAndGet_RoundTrip(t *testing.T) {
 	idx, _ := open(t)
 	ctx := context.Background()
 	played := time.Date(2026, 11, 20, 21, 30, 5, 0, time.UTC)
-	g := game("g1", played, "<DeVoid>ClapYouToss", domain.RaceProtoss, "Serral", domain.RaceZerg)
+	g := game("g1", played, "<CLAN>PlayerOne", domain.RaceProtoss, "Serral", domain.RaceZerg)
 	g.IsReference = true
 	g.Replay.FallbackBuild = 94137
 	g.Replay.Status = domain.StatusBestEffort
@@ -226,11 +226,11 @@ func TestUpsert_ReplacesChildren(t *testing.T) {
 func TestFind_MatchupFromMePerspective(t *testing.T) {
 	idx, _ := open(t)
 	ctx := context.Background()
-	if err := idx.RecomputeMine(ctx, []string{"ClapYouToss"}); err != nil {
+	if err := idx.RecomputeMine(ctx, []string{"PlayerOne"}); err != nil {
 		t.Fatal(err)
 	}
 	// Opponent (Zerg) is player 1; me (Protoss) is player 2 and lost.
-	g := game("mine", time.Now(), "Serral", domain.RaceZerg, "<DeVoid>ClapYouToss", domain.RaceProtoss)
+	g := game("mine", time.Now(), "Serral", domain.RaceZerg, "<CLAN>PlayerOne", domain.RaceProtoss)
 	g.IsMine = true
 	if err := idx.Upsert(ctx, g, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
@@ -329,10 +329,10 @@ func TestFind_PaginationTotal(t *testing.T) {
 func TestRecomputeMine(t *testing.T) {
 	idx, path := open(t)
 	ctx := context.Background()
-	if err := idx.RecomputeMine(ctx, []string{"ClapYouToss"}); err != nil {
+	if err := idx.RecomputeMine(ctx, []string{"PlayerOne"}); err != nil {
 		t.Fatal(err)
 	}
-	g := game("g1", time.Now(), "<DeVoid>ClapYouToss", domain.RaceProtoss, "TossOfACliff", domain.RaceZerg)
+	g := game("g1", time.Now(), "<CLAN>PlayerOne", domain.RaceProtoss, "PlayerTwo", domain.RaceZerg)
 	g.IsMine = true
 	if err := idx.Upsert(ctx, g, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
@@ -353,7 +353,7 @@ func TestRecomputeMine(t *testing.T) {
 	if m, me := flags(); m != 1 || me != [2]int{1, 0} {
 		t.Fatalf("after upsert: is_mine %d is_me %v", m, me)
 	}
-	if err := idx.RecomputeMine(ctx, []string{"tossofacliff"}); err != nil {
+	if err := idx.RecomputeMine(ctx, []string{"playertwo"}); err != nil {
 		t.Fatal(err)
 	}
 	if m, me := flags(); m != 1 || me != [2]int{0, 1} {
@@ -403,7 +403,7 @@ func TestUpsert_IsMineAlwaysFromCurrentNames(t *testing.T) {
 		return
 	}
 	// No names configured yet: a caller-claimed IsMine is not trusted.
-	g := game("early", time.Now(), "Serral", domain.RaceZerg, "ClapYouToss", domain.RaceProtoss)
+	g := game("early", time.Now(), "Serral", domain.RaceZerg, "PlayerOne", domain.RaceProtoss)
 	g.IsMine = true
 	if err := idx.Upsert(ctx, g, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
@@ -415,13 +415,13 @@ func TestUpsert_IsMineAlwaysFromCurrentNames(t *testing.T) {
 		t.Fatalf("Find mine before names: %d games (%v)", len(gs), err)
 	}
 	// After setting names, new upserts compute is_me (and is_mine) from them.
-	if err := idx.RecomputeMine(ctx, []string{"clapyoutoss"}); err != nil {
+	if err := idx.RecomputeMine(ctx, []string{"playerone"}); err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := consistent("early"); m != 1 {
 		t.Fatal("early: not mine after RecomputeMine")
 	}
-	late := game("late", time.Now(), "Serral", domain.RaceZerg, "<DeVoid>ClapYouToss", domain.RaceProtoss)
+	late := game("late", time.Now(), "Serral", domain.RaceZerg, "<CLAN>PlayerOne", domain.RaceProtoss)
 	if err := idx.Upsert(ctx, late, nil, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -529,11 +529,11 @@ func TestSchema_DocumentsEveryColumn(t *testing.T) {
 func TestSchema_ExamplesRun(t *testing.T) {
 	idx, path := open(t)
 	ctx := context.Background()
-	if err := idx.RecomputeMine(ctx, []string{"ClapYouToss"}); err != nil {
+	if err := idx.RecomputeMine(ctx, []string{"PlayerOne"}); err != nil {
 		t.Fatal(err)
 	}
 	ms, snaps, sigs, eng := children()
-	if err := idx.Upsert(ctx, game("g1", time.Now(), "ClapYouToss", domain.RaceProtoss, "B", domain.RaceZerg), ms, snaps, sigs, eng); err != nil {
+	if err := idx.Upsert(ctx, game("g1", time.Now(), "PlayerOne", domain.RaceProtoss, "B", domain.RaceZerg), ms, snaps, sigs, eng); err != nil {
 		t.Fatal(err)
 	}
 	db := rawDB(t, path)

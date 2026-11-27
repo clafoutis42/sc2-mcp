@@ -161,7 +161,7 @@ var schemaDoc = usecase.SchemaDoc{
 				col("player_id", "INTEGER", "Player ID within the game, 1-based (the ID shown in tool results; also the owner ID in other tables)."),
 				col("slot", "INTEGER", "Lobby slot index, 0-based."),
 				col("name", "TEXT", "Display name, clan tag kept as '<CLAN>Name' when present."),
-				col("name_norm", "TEXT", "Normalized name for matching: clan tag and markup removed, trimmed, lower-cased (e.g. 'clapyoutoss'). Compare against lower-case names."),
+				col("name_norm", "TEXT", "Normalized name for matching: clan tag and markup removed, trimmed, lower-cased (e.g. 'playerone'). Compare against lower-case names."),
 				col("toon", "TEXT", "Battle.net handle 'region-S2-realm-id', stable across name changes; empty for AI."),
 				col("race", "TEXT", "Race: 'Terran', 'Protoss', 'Zerg' or 'Random'; may be empty if unknown. substr(race,1,1) gives the matchup initial (T/P/Z/R)."),
 				col("team", "INTEGER", "Team number, 1-based. Opponents are players with a different team."),

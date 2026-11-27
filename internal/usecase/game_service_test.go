@@ -54,8 +54,8 @@ func ladderReplay() domain.Replay {
 	return domain.Replay{
 		Map: "Oceanborn LE", Duration: 2240, IsBlizzardMap: true, Mode: domain.Mode1v1, Status: domain.StatusOK,
 		Players: []domain.Player{
-			{ID: 1, Slot: 0, Name: "<DeVoid>ClapYouToss", Race: domain.RaceProtoss},
-			{ID: 2, Slot: 1, Name: "<G3STRL>clafoutoss", Race: domain.RaceProtoss},
+			{ID: 1, Slot: 0, Name: "<CLAN>PlayerOne", Race: domain.RaceProtoss},
+			{ID: 2, Slot: 1, Name: "<TAG2>playerthree", Race: domain.RaceProtoss},
 		},
 		Events: []domain.Event{
 			domain.UnitBorn{Loop: 0, Tag: 1, Type: "Nexus", Player: 1},
@@ -68,7 +68,7 @@ func ladderReplay() domain.Replay {
 
 func TestResolvePlayer(t *testing.T) {
 	r := ladderReplay()
-	mine := []string{"someAlt", "clafoutoss"}
+	mine := []string{"someAlt", "playerthree"}
 
 	p, err := ResolvePlayer(r, "me", mine)
 	if err != nil || p.ID != 2 {
@@ -85,13 +85,13 @@ func TestResolvePlayer(t *testing.T) {
 		t.Fatalf(`"2" = %+v, %v; want player 2`, p, err)
 	}
 
-	p, err = ResolvePlayer(r, "clapyoutoss", mine)
+	p, err = ResolvePlayer(r, "playerone", mine)
 	if err != nil || p.ID != 1 {
 		t.Fatalf("by name = %+v, %v; want player 1", p, err)
 	}
 
 	_, err = ResolvePlayer(r, "Serral", mine)
-	if err == nil || !strings.Contains(err.Error(), "ClapYouToss") || !strings.Contains(err.Error(), "clafoutoss") {
+	if err == nil || !strings.Contains(err.Error(), "PlayerOne") || !strings.Contains(err.Error(), "playerthree") {
 		t.Fatalf("unknown name: err = %v; want error listing players", err)
 	}
 
@@ -103,7 +103,7 @@ func TestResolvePlayer(t *testing.T) {
 func TestGameService_ArcadeOnlyOverview(t *testing.T) {
 	r := ladderReplay()
 	r.IsBlizzardMap, r.Mode = false, domain.ModeArcade
-	svc := NewGameService(&fakeParser{replay: r}, fakeIndex{}, fakeSource{hashes: map[string]string{"a.SC2Replay": "abc"}}, NewLRU(8), []string{"clafoutoss"})
+	svc := NewGameService(&fakeParser{replay: r}, fakeIndex{}, fakeSource{hashes: map[string]string{"a.SC2Replay": "abc"}}, NewLRU(8), []string{"playerthree"})
 	ctx, ref := context.Background(), GameRef{Path: "a.SC2Replay"}
 
 	ov, err := svc.Overview(ctx, ref)
@@ -157,7 +157,7 @@ func TestGameService_CachesParse(t *testing.T) {
 	}
 	p := &fakeParser{replay: ladderReplay()}
 	idx := fakeIndex{games: map[string]GameRecord{"abc": {ID: "abc", Path: path, IsMine: true, IsReference: true}}}
-	svc := NewGameService(p, idx, fakeSource{hashes: map[string]string{path: "abc"}}, NewLRU(8), []string{"clafoutoss"})
+	svc := NewGameService(p, idx, fakeSource{hashes: map[string]string{path: "abc"}}, NewLRU(8), []string{"playerthree"})
 	ctx := context.Background()
 
 	ov, err := svc.Overview(ctx, GameRef{Path: path})
