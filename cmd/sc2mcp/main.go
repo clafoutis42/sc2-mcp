@@ -39,15 +39,20 @@ func run(log *slog.Logger) error {
 	if len(cfg.PlayerNames) == 0 {
 		log.Warn("no player names configured (SC2MCP_PLAYER_NAMES / -player-names): `me` will not resolve")
 	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	return serve(ctx, cfg, &sdk.StdioTransport{}, log)
+}
 
+// serve wires the server and runs it on t until the client disconnects or ctx
+// is cancelled. On return the background index run has stopped and the index
+// is closed, in that order.
+func serve(ctx context.Context, cfg config.Config, t sdk.Transport, log *slog.Logger) error {
 	idx, err := sqlite.Open(cfg.DBPath)
 	if err != nil {
 		return err
 	}
-	defer idx.Close()
+	defer idx.Close() // runs last: after the indexer goroutine has stopped
 
 	src := fs.NewSource(cfg.ReplayDirs, cfg.ReferenceDirs, fs.WithLogger(log))
 	parser := s2prot.NewParser()
@@ -56,18 +61,28 @@ func run(log *slog.Logger) error {
 	indexer := usecase.NewIndexer(src, parser, idx, cfg.PlayerNames)
 	history := usecase.NewHistoryService(idx, indexer)
 
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	go func() {
-		st, err := indexer.Run(ctx, "")
-		if err != nil && !errors.Is(err, context.Canceled) {
+		defer close(done)
+		st, err := indexer.Run(runCtx, "")
+		switch {
+		case runCtx.Err() != nil || errors.Is(err, context.Canceled):
+			log.Info("startup index run cancelled")
+		case err != nil:
 			log.Error("startup index run failed", "err", err)
-			return
+		default:
+			log.Info("startup index run finished", "new", st.New, "updated", st.Updated,
+				"removed", st.Removed, "failed", st.Failed, "games", st.Counts.All)
 		}
-		log.Info("startup index run finished", "new", st.New, "updated", st.Updated,
-			"removed", st.Removed, "failed", st.Failed, "games", st.Counts.All)
+	}()
+	defer func() {
+		cancel()
+		<-done
 	}()
 
 	server := mcpadapter.NewServer(games, history, indexer, version)
-	if err := server.Run(ctx, &sdk.StdioTransport{}); err != nil && ctx.Err() == nil {
+	if err := server.Run(ctx, t); err != nil && ctx.Err() == nil {
 		return err
 	}
 	return nil
