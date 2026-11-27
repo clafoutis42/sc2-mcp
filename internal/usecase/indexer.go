@@ -105,14 +105,27 @@ func (i *Indexer) Run(ctx context.Context, extraDir string) (IndexStatus, error)
 	}
 	i.status = IndexStatus{Running: true, StartedAt: time.Now()}
 	i.mu.Unlock()
+	finished := false
+	finish := func() {
+		i.mu.Lock()
+		i.status.Running = false
+		i.status.FinishedAt = time.Now()
+		i.mu.Unlock()
+		finished = true
+	}
+	// Deferred so that a panic in run cannot leave the indexer "running"
+	// (every later Run would fail).
+	defer func() {
+		if !finished {
+			finish()
+		}
+	}()
 
 	err := i.run(ctx, extraDir)
-
-	i.mu.Lock()
-	i.status.Running = false
-	i.status.FinishedAt = time.Now()
-	i.mu.Unlock()
-	return i.Status(ctx), err
+	finish()
+	// The run's ctx may be cancelled (shutdown, client gone): still read
+	// the game counts for the final snapshot.
+	return i.Status(context.WithoutCancel(ctx)), err
 }
 
 func (i *Indexer) update(f func(s *IndexStatus)) {

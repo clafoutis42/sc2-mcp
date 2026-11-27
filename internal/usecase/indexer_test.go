@@ -357,3 +357,54 @@ func TestIndexer_ConfiguredRunKeepsExtraDirRows(t *testing.T) {
 		t.Fatalf("a not removed: %+v", st)
 	}
 }
+
+type panicSource struct{ *idxSource }
+
+func (panicSource) List() ([]ReplayFile, error) { panic("boom") }
+
+// A panic during a run must not leave the indexer stuck "running".
+func TestIndexer_PanicResetsRunning(t *testing.T) {
+	src := &idxSource{files: []ReplayFile{rf("a")}}
+	p, idx := &idxParser{}, newMemIndex()
+	ix := NewIndexer(panicSource{src}, p, idx, []string{"Me"})
+	ix.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = ix.Run(context.Background(), "")
+	}()
+	st := ix.Status(context.Background())
+	if st.Running || st.FinishedAt.IsZero() {
+		t.Fatalf("after panic: %+v", st)
+	}
+	ix.src = src
+	if _, err := ix.Run(context.Background(), ""); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+}
+
+// ctxIndex fails Find once its context is done, like a real database.
+type ctxIndex struct{ *memIndex }
+
+func (c ctxIndex) Find(ctx context.Context, f GameFilter) ([]GameRecord, int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	return c.memIndex.Find(ctx, f)
+}
+
+// The status a cancelled run returns still carries the game counts.
+func TestIndexer_CancelledRunStatusHasCounts(t *testing.T) {
+	src := &idxSource{files: []ReplayFile{rf("a"), rf("b")}}
+	p, idx := &idxParser{}, newMemIndex()
+	ix := NewIndexer(src, p, ctxIndex{idx}, []string{"Me"})
+	ix.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	if _, err := ix.Run(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	st, _ := ix.Run(ctx, "")
+	if st.Counts.All != 2 {
+		t.Fatalf("cancelled run counts = %+v, want All 2", st.Counts)
+	}
+}
