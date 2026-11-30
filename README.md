@@ -1,3 +1,8 @@
+> [!WARNING]
+> **Prototype.** This project is an early prototype: expect rough edges, approximate
+> metrics, and breaking changes to tools and the index schema without notice. Not
+> intended for production use.
+
 # sc2mcp
 
 An MCP server that exposes StarCraft II replay data so an AI agent can coach you.
