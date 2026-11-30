@@ -8,6 +8,8 @@ The agent does the reasoning.
 Replays are parsed locally and indexed into a SQLite database, so questions across
 many games ("how fast do I take my third in PvZ?") are cheap.
 
+![Simple Analysis Example:](./docs/gifs/example.gif)
+
 ## Build
 
 ```
